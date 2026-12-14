@@ -114,6 +114,7 @@ COMPACT_DETAIL_FIELDS = (
     "average_hr_bpm",
     "max_hr_bpm",
     "recovery_hr_bpm",
+    "estimated_sweat_loss_ml",
     "activity_training_load",
     "vo2_max",
     "description",
@@ -135,6 +136,7 @@ COMPACT_ACTIVITY_FIELDS = (
     "anaerobic_training_effect",
     "vo2_max",
     "recovery_hr_bpm",
+    "estimated_sweat_loss_ml",
     "has_description",
 )
 MAX_TREND_DAYS = 28

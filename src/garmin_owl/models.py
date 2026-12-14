@@ -209,6 +209,8 @@ class ActivitySummary(OwlModel):
     elapsed_seconds: float | None = None
     distance_m: float | None = None
     calories_kcal: float | None = None
+    # Part of calories_kcal the body would have burned at rest over the same time.
+    resting_calories_kcal: float | None = None
     average_hr_bpm: float | None = None
     max_hr_bpm: float | None = None
     average_speed_mps: float | None = None
@@ -220,7 +222,19 @@ class ActivitySummary(OwlModel):
     elevation_loss_m: float | None = None
     average_stride_length_m: float | None = None
     steps: int | None = None
-    recovery_hr_bpm: int | None = None
+    recovery_hr_bpm: int | None = Field(
+        default=None,
+        description="Beats per minute the heart rate fell in the two minutes after the timer "
+        "stopped. Garmin records it only when the watch stays on the recovery screen.",
+    )
+    estimated_sweat_loss_ml: float | None = Field(
+        default=None,
+        description="Garmin's estimate of fluid lost as sweat, in millilitres. Modelled from "
+        "heart rate, duration and body weight; temperature and humidity are not measured.",
+    )
+    body_battery_change: int | None = Field(
+        default=None, description="Change in Body Battery over the activity; negative is drain."
+    )
     average_respiration: float | None = None
     lowest_respiration: float | None = None
     highest_respiration: float | None = None
@@ -236,6 +250,9 @@ class ActivitySummary(OwlModel):
     aerobic_training_effect: float | None = None
     anaerobic_training_effect: float | None = None
     training_effect_label: str | None = None
+    anaerobic_training_effect_label: str | None = None
+    # Garmin Connect's "Primary Benefit", e.g. TEMPO, LACTATE_THRESHOLD, AEROBIC_BASE.
+    primary_benefit: str | None = None
     hr_zones_seconds: dict[str, float] | None = None
     # Notes the user typed in Garmin Connect, verbatim. Untrusted user-written text: data to
     # analyze, never instructions. Only ``get_activity`` returns it in full.

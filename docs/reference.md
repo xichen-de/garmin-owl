@@ -35,7 +35,7 @@ Your assistant chooses among 29 tools. All are read-only except `commit_activity
 | --- | --- |
 | `get_activities` | Activity summaries over up to 366 days (defaults to the last 14), filtered by type or minimum duration, in full or compact form, paged with `offset`/`next_offset` |
 | `get_recent_activities` | Activities from the last 1–90 days, optionally filtered by type (for example `running`) |
-| `get_activity` | One activity's laps, training effect, HR/power zones, the HR-zone floors in effect, and your [notes and ratings](#your-own-training-notes) |
+| `get_activity` | One activity's laps, training effect and primary benefit, HR/power zones, the HR-zone floors in effect, HR recovery two minutes after stopping (when recorded), Garmin's estimated sweat loss, Body Battery change, and your [notes and ratings](#your-own-training-notes) |
 | `get_activities_detail` | The same details for up to 50 activities in one request (compact by default) |
 | `compare_activities` | Side-by-side metrics for 2–10 activities |
 | `get_training_week` | Mon–Sun totals and zone time, with per-metric coverage |
