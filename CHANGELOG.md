@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 - Activities now include Garmin's estimated sweat loss (`estimated_sweat_loss_ml`), the Body Battery change over the activity, resting calories, Garmin's primary benefit (for example `TEMPO`) and the anaerobic training-effect label.
 - Cache schema 11 stores these fields. Activities cached earlier are re-read from Garmin once.
