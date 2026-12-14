@@ -50,7 +50,7 @@ from .notices import (
 # Bump whenever stored values change meaning or format, and add a step to ``_migrate`` that
 # invalidates the affected rows. A cache is checked against this when opened and on every
 # transaction, so an update can never serve rows written in an older format.
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 _STALE = "1970-01-01T00:00:00+00:00"
 _logger = logging.getLogger(__name__)
 TODAY_TTL = timedelta(minutes=20)
@@ -150,7 +150,9 @@ CREATE TABLE IF NOT EXISTS activities (
   max_cadence REAL, max_power_w REAL, normalized_power_w REAL,
   training_stress_score REAL, intensity_factor REAL, activity_training_load REAL,
   vo2_max REAL, moderate_intensity_minutes INTEGER, vigorous_intensity_minutes INTEGER,
-  description TEXT, perceived_effort REAL, feel TEXT
+  description TEXT, perceived_effort REAL, feel TEXT, resting_calories_kcal REAL,
+  estimated_sweat_loss_ml REAL, body_battery_change INTEGER,
+  anaerobic_training_effect_label TEXT, primary_benefit TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_activities_date ON activities(date);
 CREATE TABLE IF NOT EXISTS activity_laps (
@@ -310,6 +312,11 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
             ("description", "TEXT"),
             ("perceived_effort", "REAL"),
             ("feel", "TEXT"),
+            ("resting_calories_kcal", "REAL"),
+            ("estimated_sweat_loss_ml", "REAL"),
+            ("body_battery_change", "INTEGER"),
+            ("anaerobic_training_effect_label", "TEXT"),
+            ("primary_benefit", "TEXT"),
         )
     ),
 )
@@ -667,6 +674,16 @@ class GarminDatabase:
                 "UPDATE activities SET detail_fetched_at=? WHERE detail_fetched_at IS NOT NULL",
                 (_STALE,),
             )
+        if version < 11:
+            # Version 11 keeps estimated sweat loss, Body Battery change, resting
+            # calories and Garmin's primary benefit. Lists and details cached earlier never
+            # stored them, so each is re-read once when next requested.
+            connection.execute(
+                "UPDATE activities SET fetched_at=:stale, detail_fetched_at="
+                "CASE WHEN detail_fetched_at IS NULL THEN NULL ELSE :stale END",
+                {"stale": _STALE},
+            )
+            connection.execute("DELETE FROM sync_state WHERE resource='activities'")
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _upsert(

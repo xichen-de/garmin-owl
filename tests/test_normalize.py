@@ -290,6 +290,35 @@ def test_activity_list_enriches_walking_cardio_and_cycling_metrics() -> None:
     assert cycling.training_stress_score == 61
 
 
+def test_activity_keeps_sweat_loss_body_battery_and_primary_benefit() -> None:
+    [cardio, unestimated] = normalize_activities(
+        [
+            {
+                "activityId": 1,
+                "activityType": {"typeKey": "indoor_cardio"},
+                "calories": 319.0,
+                "bmrCalories": 54.0,
+                "waterEstimated": 554.0,
+                "differenceBodyBattery": -11,
+                "trainingEffectLabel": "TEMPO",
+                "aerobicTrainingEffectMessage": "IMPROVING_AEROBIC_FITNESS_2",
+                "anaerobicTrainingEffectMessage": "MAINTAINING_ANAEROBIC_BASE_1",
+            },
+            {"activityId": 2, "waterEstimated": 0.0, "bmrCalories": 0.0},
+        ],
+        2,
+    )
+    assert cardio.estimated_sweat_loss_ml == 554
+    assert cardio.resting_calories_kcal == 54
+    assert cardio.body_battery_change == -11
+    assert cardio.primary_benefit == "TEMPO"
+    assert cardio.training_effect_label == "IMPROVING_AEROBIC_FITNESS_2"
+    assert cardio.anaerobic_training_effect_label == "MAINTAINING_ANAEROBIC_BASE_1"
+    # Garmin's 0 means nothing was estimated.
+    assert unestimated.estimated_sweat_loss_ml is None
+    assert unestimated.resting_calories_kcal is None
+
+
 def test_invalid_activity_entries_are_skipped() -> None:
     result = normalize_activities([{"name": "missing id"}, {"activityId": 4}], 20)
     assert [item.activity_id for item in result] == [4]

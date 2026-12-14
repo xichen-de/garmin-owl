@@ -486,6 +486,59 @@ def test_schema_seven_cache_drops_ambiguous_timestamps_and_rereads_them(tmp_path
     migrated.bind_account("account-a")
 
 
+def test_activity_sweat_loss_survives_cache_and_list_reads(tmp_path: Path) -> None:
+    database = GarminDatabase(tmp_path / "garmin.sqlite")
+    summary = ActivitySummary(
+        activity_id=9,
+        start_time="2026-12-12T09:50:44+01:00",
+        estimated_sweat_loss_ml=554,
+        body_battery_change=-11,
+        resting_calories_kcal=54,
+        primary_benefit="TEMPO",
+        anaerobic_training_effect_label="MAINTAINING_ANAEROBIC_BASE_1",
+    )
+    database.put_activity_detail(ActivityDetail(summary=summary))
+    # A later list read without a sweat estimate must not erase the stored one.
+    database.put_activity_summary(summary.model_copy(update={"estimated_sweat_loss_ml": None}))
+    cached = database.get_activity(9)
+    assert cached is not None
+    assert cached.summary.estimated_sweat_loss_ml == 554
+    assert cached.summary.body_battery_change == -11
+    assert cached.summary.primary_benefit == "TEMPO"
+    [listed] = database.list_activities("2026-12-12", "2026-12-12")
+    assert listed.resting_calories_kcal == 54
+    assert listed.anaerobic_training_effect_label == "MAINTAINING_ANAEROBIC_BASE_1"
+
+
+def test_schema_ten_cache_rereads_activities_once_for_sweat_loss(tmp_path: Path) -> None:
+    path = tmp_path / "garmin.sqlite"
+    settled = datetime(2026, 12, 1, 9, tzinfo=UTC)
+    database = GarminDatabase(path)
+    database.put_activity_detail(
+        ActivityDetail(summary=ActivitySummary(activity_id=3, start_time="2026-11-28 16:54:07")),
+        now=settled,
+    )
+    database.mark_synced("activities", "2026-11-28:2026-11-28", now=settled)
+    database.close()
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("ALTER TABLE activities DROP COLUMN estimated_sweat_loss_ml")
+        connection.execute("PRAGMA user_version = 10")
+        connection.commit()
+    finally:
+        connection.close()
+
+    migrated = GarminDatabase(path)
+    later = datetime(2026, 12, 14, 9, tzinfo=UTC)
+    with migrated.connect() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(activities)")}
+        assert "estimated_sweat_loss_ml" in columns
+    assert migrated.get_activity(3) is not None
+    assert migrated.get_activity(3, require_detail=True, now=later) is None
+    assert not migrated.is_activity_range_fresh("2026-11-28", "2026-11-28", now=later)
+
+
 def test_newer_schema_cache_is_kept_aside_instead_of_failing_every_read(tmp_path: Path) -> None:
     path = tmp_path / "cache.sqlite"
     database = GarminDatabase(path)

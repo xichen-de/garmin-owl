@@ -462,6 +462,7 @@ def normalize_activity(raw: Any) -> ActivitySummary:
         elapsed_seconds=_rounded(_first(data, "elapsedDuration", "elapsedDurationSeconds"), 2),
         distance_m=_measured(_first(data, "distance", "distanceMeters"), 1),
         calories_kcal=_number(_first(data, "calories", "caloriesKcal")),
+        resting_calories_kcal=_measured(data.get("bmrCalories")),
         average_hr_bpm=_rounded(_first(data, "averageHR", "averageHeartRate"), 1),
         max_hr_bpm=_rounded(_first(data, "maxHR", "maxHeartRate"), 1),
         average_speed_mps=_measured(_first(data, "averageSpeed", "averageSpeedMetersPerSecond"), 3),
@@ -487,6 +488,9 @@ def normalize_activity(raw: Any) -> ActivitySummary:
         ),
         steps=_integer(data.get("steps")),
         recovery_hr_bpm=_integer(_first(data, "recoveryHeartRate", "recoveryHR")),
+        # Garmin's 0 means no estimate was made, not that no sweat was lost.
+        estimated_sweat_loss_ml=_measured(data.get("waterEstimated"), 0),
+        body_battery_change=_integer(data.get("differenceBodyBattery")),
         average_respiration=_rounded(
             _first(data, "avgRespirationRate", "averageRespirationRate"), 1
         ),
@@ -510,6 +514,8 @@ def normalize_activity(raw: Any) -> ActivitySummary:
         training_effect_label=_text(
             _first(data, "aerobicTrainingEffectMessage", "trainingEffectLabel")
         ),
+        anaerobic_training_effect_label=_text(data.get("anaerobicTrainingEffectMessage")),
+        primary_benefit=_text(data.get("trainingEffectLabel")),
         hr_zones_seconds={
             f"zone_{zone}": seconds
             for zone in range(1, 6)
