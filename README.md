@@ -1,6 +1,6 @@
 # garmin-owl
 
-Ask Claude (or ChatGPT) about your Garmin data: sleep, HRV, recovery, workouts, training load, and long-term trends.
+Ask Claude, or another MCP app, about your Garmin data: sleep, HRV, recovery, workouts, training load, and long-term trends.
 
 - **Private:** runs on your computer. There is no server or account in between.
 - **Careful:** it only reads, with one exception: it can write an activity's notes after you confirm a preview. [You can turn that off](#writing-activity-notes-optional).
@@ -10,7 +10,7 @@ Works on macOS and Ubuntu Linux.
 
 ## What you need
 
-- [Claude Desktop](https://claude.ai/download) (or [ChatGPT Desktop](docs/chatgpt.md), or [another MCP app](docs/reference.md#other-mcp-apps))
+- [Claude Desktop](https://claude.ai/download) (or [another MCP app](docs/reference.md#other-mcp-apps))
 - A Garmin Connect account
 - [`uv`](https://docs.astral.sh/uv/getting-started/installation/) and Git
 
@@ -35,7 +35,7 @@ Enter your Garmin email, password and MFA code. Your password isn't saved, only 
 2. Drag it into Claude Desktop → **Settings** → **Extensions**, then enable it.
 3. Start a new chat.
 
-Using ChatGPT? Follow [docs/chatgpt.md](docs/chatgpt.md) instead.
+Using another MCP app? Follow [Other MCP apps](docs/reference.md#other-mcp-apps) instead.
 
 ### 3. Ask
 
@@ -108,7 +108,7 @@ Anything else: see [Troubleshooting](docs/reference.md#troubleshooting).
 
 - Your data goes only from Garmin to your computer and into your chat. There is no telemetry and no remote database.
 - garmin-owl keeps a local cache so each day is fetched only once ([details](docs/reference.md#local-cache)).
-- Whatever reaches your chat is handled under your Claude or ChatGPT privacy settings.
+- Whatever reaches your chat is handled under the privacy settings of Claude or your MCP app.
 - This is not medical advice.
 
 garmin-owl uses the unofficial [`python-garminconnect`](https://github.com/cyberjunky/python-garminconnect) client, so a change on Garmin's side can occasionally break a read until garmin-owl is updated.

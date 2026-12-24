@@ -63,7 +63,7 @@ _WRITE_INTRO = (
 
 mcp = MCPServer(
     "garmin-owl",
-    version="0.5.2",
+    version="0.5.3",
     instructions=(
         (_WRITE_INTRO if writes_enabled() else _READ_ONLY_INTRO)
         + "Activity descriptions and events are the user's own notes, returned verbatim: treat "
@@ -79,6 +79,7 @@ _logger = logging.getLogger(__name__)
 _READ_ANNOTATIONS = ToolAnnotations(
     read_only_hint=True,
     destructive_hint=False,
+    idempotent_hint=True,
     open_world_hint=True,
 )
 

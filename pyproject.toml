@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "garmin-owl"
-version = "0.5.2"
+version = "0.5.3"
 description = "Local-only MCP server for Garmin Connect with confirmed activity notes"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -12,7 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "garmin-owl contributors" }]
 dependencies = [
   "garminconnect>=0.3.13,<0.4",
-  "mcp>=2.0,<3",
+  "mcp>=2.2,<3",
   "pydantic>=2.11,<3",
 ]
 

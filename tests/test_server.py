@@ -79,6 +79,7 @@ def test_exported_tool_metadata_is_complete_without_authentication(
                 writes = tool.name == "commit_activity_note"
                 assert tool.annotations.read_only_hint is not writes, tool.name
                 assert tool.annotations.destructive_hint is writes, tool.name
+                assert tool.annotations.idempotent_hint is not writes, tool.name
                 assert tool.annotations.open_world_hint is True, tool.name
                 assert tool.description and "garmin-owl-auth" in tool.description, tool.name
                 for name, schema in tool.input_schema.get("properties", {}).items():

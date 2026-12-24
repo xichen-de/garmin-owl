@@ -218,8 +218,7 @@ The cache repairs itself after updates. Rows stored in an older format are re-re
 
 - **Extension doesn't appear:** make sure you installed a `.mcpb` from Releases (or one built from the same version as your checkout), then restart Claude Desktop.
 - **Tools time out the first time:** run `uv run garmin-owl-sync` once to warm the cache.
-- **Sign-in works in the terminal but not in Claude or ChatGPT:** run `garmin-owl-auth` as the same OS user that runs the desktop app, and if you set `GARMINTOKENS`, make sure the app sees it too.
-- **ChatGPT Desktop problems:** see [ChatGPT troubleshooting](chatgpt.md#chatgpt-troubleshooting).
+- **Sign-in works in the terminal but not in Claude or your MCP app:** run `garmin-owl-auth` as the same OS user that runs the desktop app, and if you set `GARMINTOKENS`, make sure the app sees it too.
 
 ## Other MCP apps
 
@@ -246,7 +245,7 @@ Re-run `uv run garmin-owl-auth` any time to check your sign-in. It only asks for
 
 ## Updating in detail
 
-1. Download the new `.mcpb` from [Releases](https://github.com/xichen-de/garmin-owl/releases) and drag it into **Settings** → **Extensions** again. It replaces the old version. For ChatGPT Desktop, follow [Updating the ChatGPT plugin](chatgpt.md#updating-the-chatgpt-plugin) after step 2 instead.
+1. Download the new `.mcpb` from [Releases](https://github.com/xichen-de/garmin-owl/releases) and drag it into **Settings** → **Extensions** again. It replaces the old version. Other MCP apps run the server from your checkout, so they only need step 2 and a restart.
 2. Update your terminal copy, which is used for `garmin-owl-auth`, sync, and the cache commands:
 
    ```bash
