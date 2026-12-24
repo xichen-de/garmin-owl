@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Update `mcp` to 2.3.0 and refresh `certifi`, `urllib3`, `pyjwt` and `opentelemetry-api` to versions that fix known vulnerabilities. The `mcp` ones affect HTTP servers and clients; `garmin-owl` is a stdio-only server.
+- Every tool now declares all four MCP behavior hints: `idempotentHint` was missing on the read-only tools.
+
 ## 0.5.2
 
 - Activities now include Garmin's estimated sweat loss (`estimated_sweat_loss_ml`), the Body Battery change over the activity, resting calories, Garmin's primary benefit (for example `TEMPO`) and the anaerobic training-effect label.
