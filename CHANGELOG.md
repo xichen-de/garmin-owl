@@ -4,6 +4,7 @@
 
 - Update `mcp` to 2.3.0 and refresh `certifi`, `urllib3`, `pyjwt` and `opentelemetry-api` to versions that fix known vulnerabilities. The `mcp` ones affect HTTP servers and clients; `garmin-owl` is a stdio-only server.
 - Every tool now declares all four MCP behavior hints: `idempotentHint` was missing on the read-only tools.
+- Remove the ChatGPT Desktop plugin. `garmin-owl` now targets Claude and [other MCP apps](docs/reference.md#other-mcp-apps).
 
 ## 0.5.2
 
