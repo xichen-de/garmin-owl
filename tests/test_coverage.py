@@ -119,8 +119,9 @@ def test_coverage_finds_each_family_with_few_requests_and_caches(tmp_path: Path)
         "method": families["activities"]["method"],
     }
     assert result["activity_count"] == 478
-    assert "training_readiness" not in families, "no cached readiness means no claimed dates"
-    assert len(fake.calls) <= 18, fake.calls
+    assert families["training_readiness"]["first_date"] == STRAY.isoformat()
+    assert families["training_readiness"]["last_date"] == TODAY.isoformat()
+    assert len(fake.calls) <= 22, fake.calls
     calls = len(fake.calls)
     assert tools.get_data_coverage() == result
     assert len(fake.calls) == calls
@@ -164,17 +165,20 @@ def test_an_account_without_data_reports_no_families(tmp_path: Path) -> None:
         def __init__(self) -> None:
             super().__init__(gaps=frozenset())
 
-        def get_rhr_daily(self, startdate: str, enddate: str) -> list[dict[str, Any]]:
-            return self._record("get_rhr_daily", [])
+        def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
+            return self._record("get_daily_summaries", {"data": []})
 
         def get_hrv_data_range(self, startdate: str, enddate: str) -> dict[str, Any]:
             return self._record("get_hrv_data_range", {"hrvSummaries": []})
+
+        def get_training_readiness_range(self, start: str, end: str) -> list[dict[str, Any]]:
+            return self._record("get_training_readiness_range", [])
 
     fake = Empty()
     result = _tools(fake, tmp_path).get_data_coverage()
     assert result["families"] == []
     assert "availability" not in result
-    assert fake.calls.count("get_rhr_daily") == 10
+    assert fake.calls.count("get_daily_summaries") == 10
 
 
 @pytest.mark.parametrize(
@@ -209,8 +213,8 @@ def test_regular_from_skips_isolated_early_records() -> None:
 class Vo2OnlyGarmin(AccountGarmin):
     """No resting-HR history at all, but VO2 max estimates long before and after FIRST."""
 
-    def get_rhr_daily(self, startdate: str, enddate: str) -> list[dict[str, Any]]:
-        return self._record("get_rhr_daily", [])
+    def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
+        return self._record("get_daily_summaries", {"data": []})
 
     def get_max_metrics_range(self, start: str, end: str) -> list[dict[str, Any]]:
         days = [FIRST - timedelta(days=500), TODAY - timedelta(days=10)]

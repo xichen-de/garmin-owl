@@ -1615,14 +1615,6 @@ class GarminDatabase:
             ),
         )
 
-    def cached_readiness_dates(self) -> tuple[str | None, str | None]:
-        with self.connect() as connection:
-            row = connection.execute(
-                "SELECT min(date), max(date) FROM daily_metrics "
-                "WHERE training_readiness IS NOT NULL"
-            ).fetchone()
-        return (row[0], row[1]) if row else (None, None)
-
     def _row(self, table: str, key: str, value: Any) -> sqlite3.Row | None:
         with self.connect() as connection:
             return cast(

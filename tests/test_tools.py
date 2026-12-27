@@ -65,13 +65,21 @@ class FakeGarmin:
             {"hrvSummaries": [{"calendarDate": startdate, "lastNightAvg": 55}]},
         )
 
-    def get_rhr_daily(self, startdate: str, enddate: str) -> list[dict[str, Any]]:
-        return self._record("get_rhr_daily", [{"calendarDate": startdate, "value": 50}])
+    def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
+        return self._record(
+            "get_daily_summaries",
+            {"data": [{"calendarDate": start, "heartRate": {"restingValue": 50}}]},
+        )
 
-    def connectapi(self, path: str, **kwargs: Any) -> Any:
-        """Only the fixed stress-stats path is read through the generic accessor."""
-        assert path.startswith("/usersummary-service/stats/stress/daily/"), path
-        return self._record("stress_daily", [])
+    def get_training_readiness_range(self, start: str, end: str) -> list[dict[str, Any]]:
+        first, last = date.fromisoformat(start).toordinal(), date.fromisoformat(end).toordinal()
+        return self._record(
+            "get_training_readiness_range",
+            [
+                {"calendarDate": date.fromordinal(day).isoformat(), "score": 75}
+                for day in range(first, last + 1)
+            ],
+        )
 
     def get_training_readiness(self, cdate: str) -> list[dict[str, Any]]:
         return self._record("get_training_readiness", [{"score": 75}])
@@ -343,7 +351,7 @@ def test_recovery_trend_compares_requested_date_with_preceding_days(tmp_path: Pa
     assert resting_hr["sample_days"] == 6
     assert resting_hr["baseline_start"] == "2026-01-01"
     assert resting_hr["baseline_end"] == "2026-01-06"
-    assert fake.calls == ["get_sleep_daily", "get_body_battery"]
+    assert fake.calls == ["get_sleep_daily", "get_daily_summaries"]
 
 
 def test_training_week_discloses_partial_detail_coverage(tmp_path: Path) -> None:
@@ -403,7 +411,7 @@ def test_historical_training_context_uses_activities_ending_on_requested_date(
 
     result = tools.get_training_context("2026-01-07")
     assert [item["activity_id"] for item in result["recent_activities"]] == [1]
-    assert fake.calls == ["get_sleep_daily", "get_body_battery"]
+    assert fake.calls == ["get_sleep_daily", "get_daily_summaries"]
 
 
 class CycleGarmin(FakeGarmin):
@@ -742,7 +750,7 @@ def test_body_composition_reads_nested_daily_weight_summaries(tmp_path: Path) ->
     assert result["entries"] == [{"timestamp": "2026-01-05T07:30:00+01:00", "weight_kg": 70.25}]
 
 
-def test_trend_reads_missing_readiness_from_garmin_only_once(tmp_path: Path) -> None:
+def test_trend_reads_missing_readiness_in_one_request(tmp_path: Path) -> None:
     fake = FakeGarmin()
     database = GarminDatabase(tmp_path / "garmin.sqlite")
     tools = GarminTools(_client(fake), database)
@@ -753,10 +761,8 @@ def test_trend_reads_missing_readiness_from_garmin_only_once(tmp_path: Path) -> 
         database.put_hrv(HrvSummary(date=cdate, nightly_average_ms=60))
 
     first = tools._recovery_trend(7, date(2026, 1, 7)).compact()
-    readiness_reads = fake.calls.count("get_training_readiness")
-    tools._recovery_trend(7, date(2026, 1, 7))
-    assert readiness_reads == 7
-    assert fake.calls.count("get_training_readiness") == readiness_reads
+    assert fake.calls.count("get_training_readiness_range") == 1
+    assert "get_training_readiness" not in fake.calls
     assert first["points"][-1]["training_readiness"] == 75
 
 
@@ -939,53 +945,32 @@ def test_recovery_trend_supports_any_window_up_to_28_days(tmp_path: Path, days: 
     assert len(trend["points"]) == days
 
 
-class LimitedGarmin(FakeGarmin):
-    """Enforces Garmin's 31-day Body Battery range limit and rate-limits readiness reads."""
+def test_rate_limited_readiness_keeps_the_rest_of_the_trend(tmp_path: Path) -> None:
+    class Limited(FakeGarmin):
+        def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
+            first = date.fromisoformat(start).toordinal()
+            rows = [
+                {
+                    "calendarDate": date.fromordinal(first + i).isoformat(),
+                    "bodyBattery": {"chargedValue": 40, "drainedValue": 50},
+                }
+                for i in range(28)
+            ]
+            return self._record("get_daily_summaries", {"data": rows})
 
-    def __init__(self, readiness_budget: int | None = None) -> None:
-        super().__init__()
-        self.readiness_budget = readiness_budget
+        def get_training_readiness_range(self, start: str, end: str) -> list[dict[str, Any]]:
+            raise GarminConnectTooManyRequestsError("Rate limit exceeded")
 
-    def get_body_battery(self, startdate: str, enddate: str | None = None) -> list[dict[str, Any]]:
-        end = enddate or startdate
-        days = (date.fromisoformat(end) - date.fromisoformat(startdate)).days + 1
-        if days > 31:
-            raise GarminConnectConnectionError("Body battery client error (400): range too long")
-        first = date.fromisoformat(startdate).toordinal()
-        return self._record(
-            "get_body_battery",
-            [
-                {"date": date.fromordinal(first + i).isoformat(), "charged": 40, "drained": 50}
-                for i in range(days)
-            ],
-        )
-
-    def get_training_readiness(self, cdate: str) -> list[dict[str, Any]]:
-        if self.readiness_budget is not None:
-            if self.readiness_budget == 0:
-                raise GarminConnectTooManyRequestsError("Rate limit exceeded")
-            self.readiness_budget -= 1
-        return super().get_training_readiness(cdate)
-
-
-def test_rate_limit_during_readiness_reads_keeps_the_rest_of_the_trend(tmp_path: Path) -> None:
-    fake = LimitedGarmin(readiness_budget=10)
-    service = GarminTools(_client(fake), GarminDatabase(tmp_path / "trend.sqlite"))
+    service = GarminTools(_client(Limited()), GarminDatabase(tmp_path / "trend.sqlite"))
     trend = service.get_recovery_trend(28)
-    assert len(trend["points"]) == 28
+    assert [point["body_battery_charged"] for point in trend["points"]] == [40] * 28
+    assert not any("training_readiness" in point for point in trend["points"])
     notice = next(
         item
         for item in trend["availability"]
         if item["field"] == "training_readiness" and item["status"] == RATE_LIMITED
     )
-    assert "18 day(s)" in notice["message"] and "unknown, not absent" in notice["message"]
-    assert sum("training_readiness" in point for point in trend["points"]) == 10
-    # Days already read stay cached, so asking again later continues where it stopped.
-    fake.readiness_budget = None
-    fake.calls.clear()
-    again = service.get_recovery_trend(28)
-    assert fake.calls.count("get_training_readiness") == 18
-    assert all("training_readiness" in point for point in again["points"])
+    assert "unknown, not absent" in notice["message"]
 
 
 def test_date_errors_distinguish_format_from_impossible_dates() -> None:

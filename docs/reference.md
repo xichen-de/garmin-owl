@@ -15,7 +15,7 @@ Details behind the [README](../README.md): every tool, date limits, how answers 
 
 ## Tools
 
-Your assistant chooses among 29 tools. All are read-only except `commit_activity_note`, which can change only the description of one existing activity.
+Your assistant chooses among 35 tools. All are read-only except the three `commit_` tools, which each finish a preview you confirmed: they can change the description of one existing activity, log one symptom on one day, and add a symptom to your list.
 
 **One day at a time**
 
@@ -43,14 +43,27 @@ Your assistant chooses among 29 tools. All are read-only except `commit_activity
 | `get_training_zones` | Today's configured HR and cycling-power zone thresholds (Garmin keeps no history; see `hr_zone_floors_bpm` on activities) |
 | `get_running_tolerance` | Running distance, impact load, tolerance, and feedback over 1–90 days |
 
-**Activity notes** ([how it works](../README.md#writing-activity-notes-optional))
+**Activity notes** ([how it works](../README.md#writing-activity-notes-and-symptoms-optional))
 
 | Tool | Answers |
 | --- | --- |
 | `preview_activity_note` | Shows the current and resulting description, and a token for the commit; writes nothing |
 | `commit_activity_note` | **Writes** the confirmed note to that activity's description and reads it back |
 
-Set `GARMIN_OWL_ENABLE_WRITES=0` to remove both; any value other than `1`, `true`, `yes`, or `on` also turns them off. `GARMIN_OWL_NOTES_LOG` moves the audit log. Notes hold at most 2,000 characters; most emoji count as two. An edit made elsewhere in the instant between the last check and the write can be overwritten, because Garmin offers no version check.
+Set `GARMIN_OWL_ENABLE_WRITES=0` to remove every `preview_` and `commit_` tool, including the symptom ones below; any value other than `1`, `true`, `yes`, or `on` also turns them off. `GARMIN_OWL_NOTES_LOG` moves the audit log, and the symptom audit log with it (same folder). Notes hold at most 2,000 characters; most emoji count as two. An edit made elsewhere in the instant between the last check and the write can be overwritten, because Garmin offers no version check.
+
+**Symptoms** ([how it works](../README.md#writing-activity-notes-and-symptoms-optional))
+
+| Tool | Answers |
+| --- | --- |
+| `get_symptom_log` | Symptoms you logged in Garmin's Lifestyle Logging, over up to 31 days (defaults to the last 14) |
+| `get_symptom_items` | The symptoms you can log: Garmin's life-status items and your custom ones, and which are tracked |
+| `preview_symptom_entry` | Shows the entry for one symptom and day, and what it would replace; writes nothing |
+| `commit_symptom_entry` | **Writes** the confirmed entry and reads it back |
+| `preview_symptom_item` | Shows what adding a symptom to your list would do; writes nothing |
+| `commit_symptom_item` | **Writes**: creates the confirmed item if it is new, tracks it from today on, and reads it back |
+
+A day without an entry means nothing was logged, not that you were symptom-free. Garmin shows entries only for items tracked on that date, so `garmin-owl` refuses to log others. Garmin saves the tracked items as one list: a change made elsewhere in the instant between the last check and the write can be overwritten. Symptom entries are never cached.
 
 **One activity in detail (on demand only)**
 
@@ -82,7 +95,7 @@ Only metrics an activity actually recorded are returned. An indoor session has n
 | `get_period_summary` | Per-month (up to 3 years) or per-week (up to 1 year) mean, SD, min, max and day count for the same metrics |
 | `get_vo2max_history` | Garmin's VO2 max estimates and fitness age over up to 3 years |
 
-These read Garmin's range endpoints in the largest chunks Garmin accepts and cache every day, so a year of daily metrics costs about 40 Garmin requests the first time and none afterwards. "Monthly resting HR and HRV for the last 15 months" is one `get_period_summary` call (4 Garmin requests, about 4k characters), where it used to take about 130 single-day calls. Readiness and Body Battery at wake have no range read in Garmin, so they cost one request per day and are only read when asked for (at most 60 per call; ask again to continue).
+These read Garmin's range endpoints in the largest chunks Garmin accepts and cache every day, so a year of daily metrics costs about 16 Garmin requests the first time and none afterwards. "Monthly resting HR and HRV for the last 15 months" is one `get_period_summary` call (4 Garmin requests, about 4k characters), where it used to take about 130 single-day calls. Readiness is only read when asked for, and costs one more request per year. Body Battery at wake has no range read in Garmin, so it costs one request per day and is also only read when asked for (at most 60 per call; ask again to continue).
 
 ### Dates and range limits
 
@@ -113,7 +126,7 @@ handled per timestamp. Dates (`YYYY-MM-DD`) are Garmin calendar days.
 - **Totals say how complete they are**, for example "distance covers 3 of 4 activities".
 - **Gaps are explained** in an `availability` list: Garmin had no data, the metric is unsupported on your device, or the read failed or was rate-limited. This includes a day with no data at all for sleep, HRV, readiness, stress, or Body Battery.
 - **Units are in the field name** (`_m`, `_seconds`, `_hours`, `_percent`). Recovery time is in hours everywhere, and time series are always called `timeseries`.
-- `get_cycle` deliberately leaves out notes, symptoms, moods, sexual activity, and raw daily logs.
+- `get_symptom_log` covers only Lifestyle Logging. `get_cycle` deliberately leaves out notes, symptoms, moods, sexual activity, and raw daily logs.
 
 ### Your own training notes
 
@@ -259,7 +272,7 @@ The cache upgrades itself when needed. Your saved sign-in carries over.
 ## Privacy in detail
 
 - Everything runs locally and talks to your MCP client only over local stdio. There is no network listener, telemetry, or remote database.
-- Garmin access is read-only except for `commit_activity_note`, which changes only an activity's description and can be turned off. Its local audit log (`~/.garmin-owl/activity-notes-log.jsonl`, owner-only) keeps old and new notes as plain text until you delete it.
+- Garmin access is read-only except for the three `commit_` tools, which change only an activity's description and your symptoms in Lifestyle Logging, and can be turned off. Their local audit logs (`activity-notes-log.jsonl` and `symptom-log.jsonl` in `~/.garmin-owl`, owner-only) keep old and new notes and symptom entries as plain text until you delete them.
 - Tokens stay in `~/.garminconnect`. Only normalized data, including your activity notes, is stored in the local cache, never raw Garmin responses.
 - Your events file is read-only for `garmin-owl`, and exports are written only into its own `exports` folder with owner-only permissions.
 - Device information excludes serial numbers, unit IDs and device nicknames.
