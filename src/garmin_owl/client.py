@@ -6,8 +6,6 @@ import hashlib
 import re
 from collections import Counter
 from collections.abc import Callable
-from datetime import date, timedelta
-from functools import partial
 from typing import Any, Protocol
 
 from garminconnect import (
@@ -28,8 +26,9 @@ class GarminReadAPI(Protocol):
     def get_hrv_data(self, cdate: str) -> dict[str, Any] | None: ...
     def get_sleep_daily(self, startdate: str, enddate: str) -> Any: ...
     def get_hrv_data_range(self, startdate: str, enddate: str) -> Any: ...
-    def get_rhr_daily(self, startdate: str, enddate: str) -> Any: ...
+    def get_daily_summaries(self, start: str, end: str) -> Any: ...
     def get_training_readiness(self, cdate: str) -> Any: ...
+    def get_training_readiness_range(self, start: str, end: str) -> Any: ...
     def get_body_battery(self, startdate: str, enddate: str | None = None) -> Any: ...
     def get_stress_data(self, cdate: str) -> dict[str, Any]: ...
     def get_activities_by_date(self, startdate: str, enddate: str | None = None) -> Any: ...
@@ -121,12 +120,6 @@ _ZONES_ABSENT = (GarminOwlMissingDataError, GarminOwlRequestError, GarminOwlResp
 # about 2.7 hours of 1-second recording or 12 hours of smart recording.
 ACTIVITY_CHART_MAX_SAMPLES = 10_000
 
-# Garmin's daily Body Battery report answers HTTP 400 for ranges longer than 31 days
-# (verified live; 31 succeeds, 32 fails).
-BODY_BATTERY_RANGE_DAYS = 31
-# Verified live: Garmin's daily stress stats answer HTTP 400 beyond 28 days.
-STRESS_RANGE_DAYS = 28
-_STRESS_DAILY_URL = "/usersummary-service/stats/stress/daily"
 _STATUS_IN_MESSAGE = re.compile(r"(?:\(|API Error |HTTP )([1-5]\d\d)\b")
 _NETWORK_ERROR_NAMES = frozenset(
     {"ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout", "SSLError", "ProxyError"}
@@ -276,7 +269,7 @@ class GarminDataClient:
         # Kept in memory only, to confirm an activity is the user's own before a note write.
         self.profile_id: int | None = None
         if api is None:
-            # Resolve identity from the authenticated service, not the cached profile sidecar.
+            # Resolve identity from the authenticated service.
             profile = _safe_call(
                 lambda: self.__api.connectapi(  # type: ignore[attr-defined]
                     "/userprofile-service/socialProfile", timeout=8
@@ -287,8 +280,8 @@ class GarminDataClient:
                 raise GarminOwlAuthError("Cannot establish Garmin account identity for the cache.")
             profile_id = profile.get("profileId")
             self.profile_id = profile_id if isinstance(profile_id, int) else None
-            # Reads must use the same authenticated profile as the cache binding, even
-            # when the local session sidecar still describes a previous sign-in.
+            # Reads must use the same authenticated profile as the cache binding. Setting it also
+            # keeps upstream from loading the profile again, with retries, on the first read.
             self.__api.display_name = identity  # type: ignore[union-attr]
             if self.profile_id is not None:
                 # Upstream names this profile when it changes the tracked lifestyle items.
@@ -345,46 +338,25 @@ class GarminDataClient:
     def hrv_range(self, startdate: str, enddate: str) -> Any:
         return self._read("HRV range", lambda: self.__api.get_hrv_data_range(startdate, enddate))
 
-    def resting_hr_range(self, startdate: str, enddate: str) -> Any:
-        return self._read("resting HR range", lambda: self.__api.get_rhr_daily(startdate, enddate))
+    def daily_summary_range(self, startdate: str, enddate: str) -> Any:
+        return self._read(
+            "daily summary range", lambda: self.__api.get_daily_summaries(startdate, enddate)
+        )
 
     def training_readiness(self, cdate: str) -> Any:
         return self._read("training readiness", lambda: self.__api.get_training_readiness(cdate))
 
+    def training_readiness_range(self, startdate: str, enddate: str) -> Any:
+        return self._read(
+            "training readiness range",
+            lambda: self.__api.get_training_readiness_range(startdate, enddate),
+        )
+
     def body_battery(self, cdate: str) -> Any:
         return self._read("body battery", lambda: self.__api.get_body_battery(cdate, cdate))
 
-    def body_battery_range(self, startdate: str, enddate: str) -> list[Any]:
-        """Read daily Body Battery reports, split into chunks Garmin accepts."""
-        result: list[Any] = []
-        start, end = date.fromisoformat(startdate), date.fromisoformat(enddate)
-        while start <= end:
-            chunk_end = min(start + timedelta(days=BODY_BATTERY_RANGE_DAYS - 1), end)
-            chunk = self._read(
-                "body battery range",
-                partial(self.__api.get_body_battery, start.isoformat(), chunk_end.isoformat()),
-            )
-            result.extend(chunk if isinstance(chunk, list) else [chunk])
-            start = chunk_end + timedelta(days=1)
-        return result
-
     def stress(self, cdate: str) -> Any:
         return self._read("stress", lambda: self.__api.get_stress_data(cdate))
-
-    def stress_range(self, startdate: str, enddate: str) -> Any:
-        """Read Garmin's per-day stress stats for at most 28 days.
-
-        python-garminconnect wraps only the weekly variant of this endpoint, so the fixed path
-        is called directly. Both dates are re-validated here so nothing else reaches the URL.
-        """
-        start, end = date.fromisoformat(startdate), date.fromisoformat(enddate)
-        if not start <= end < start + timedelta(days=STRESS_RANGE_DAYS):
-            raise ValueError("stress range must span 1-28 days")
-        path = f"{_STRESS_DAILY_URL}/{start.isoformat()}/{end.isoformat()}"
-        return self._read(
-            "stress range",
-            lambda: self.__api.connectapi(path),  # type: ignore[attr-defined]
-        )
 
     def activities(self, startdate: str, enddate: str, limit: int | None = None) -> Any:
         """Read activities for an explicit inclusive date range only.

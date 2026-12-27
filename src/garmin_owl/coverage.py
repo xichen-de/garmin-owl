@@ -1,8 +1,8 @@
 """Discover where the user's Garmin history starts and ends, per metric family.
 
 Garmin has no "first record" endpoint, so each family is bounded with the fewest range reads
-that can find it: resting HR backwards in 366-day windows from today, then HRV, sleep and VO2
-max scanned from that first wellness date. The answer is cached for a day.
+that can find it: resting HR, HRV, VO2 max and readiness backwards in 366-day windows from today,
+and sleep scanned from the first wellness date. The answer is cached for a day.
 """
 
 from __future__ import annotations
@@ -22,12 +22,18 @@ from .database import GarminDatabase
 from .models import AvailabilityNotice, CoverageFamily, DataCoverage, DeviceInfo
 from .normalize import (
     normalize_activities,
+    normalize_daily_summary_range,
     normalize_hrv_range,
-    normalize_resting_hr_range,
     normalize_sleep_range,
+    normalize_training_readiness_range,
 )
 from .notices import RATE_LIMITED, RETRIEVAL_FAILED
-from .series import HRV_RANGE_DAYS, RESTING_HR_RANGE_DAYS, SLEEP_RANGE_DAYS
+from .series import (
+    DAILY_SUMMARY_RANGE_DAYS,
+    HRV_RANGE_DAYS,
+    READINESS_RANGE_DAYS,
+    SLEEP_RANGE_DAYS,
+)
 
 COVERAGE_KEY = "data_coverage"
 COVERAGE_MAX_AGE = timedelta(hours=24)
@@ -130,7 +136,12 @@ class CoverageReader:
         return found
 
     def _rhr_days(self, start: str, end: str) -> list[str]:
-        return list(normalize_resting_hr_range(self.client.resting_hr_range(start, end)))
+        items = normalize_daily_summary_range(self.client.daily_summary_range(start, end))
+        return [cdate for cdate, item in items.items() if item.resting_hr_bpm is not None]
+
+    def _readiness_days(self, start: str, end: str) -> list[str]:
+        items = normalize_training_readiness_range(self.client.training_readiness_range(start, end))
+        return [cdate for cdate, item in items.items() if item.score is not None]
 
     def _scan(
         self,
@@ -186,7 +197,7 @@ class CoverageReader:
             self._guard(
                 "daily_summary",
                 lambda: self._backward(
-                    "daily_summary", today, RESTING_HR_RANGE_DAYS, self._rhr_days
+                    "daily_summary", today, DAILY_SUMMARY_RANGE_DAYS, self._rhr_days
                 ),
             )
             or []
@@ -274,18 +285,24 @@ class CoverageReader:
                     "Garmin did not return, so sleep dates are unknown, not absent.",
                 )
             )
-        if self.database is not None:
-            ready_first, ready_last = self.database.cached_readiness_dates()
-            if ready_first:
-                families.append(
-                    CoverageFamily(
-                        family="training_readiness",
-                        first_date=ready_first,
-                        last_date=ready_last,
-                        method="Locally cached days only: Garmin has no range read for "
-                        "readiness, so earlier uncached days may exist.",
-                    )
+        readiness = self._guard(
+            "training_readiness",
+            lambda: self._backward(
+                "training_readiness", today, READINESS_RANGE_DAYS, self._readiness_days
+            ),
+        )
+        if readiness:
+            families.append(
+                CoverageFamily(
+                    family="training_readiness",
+                    first_date=readiness[0],
+                    last_date=readiness[-1],
+                    days_with_data=len(readiness),
+                    regular_from=regular_from(readiness),
+                    method="Days with a Garmin training-readiness score, read in 366-day windows "
+                    "back from today until two consecutive windows were empty.",
                 )
+            )
         count = self._guard("activities", self.client.activity_count)
         if count:
             newest = self._guard("activities", lambda: self.client.activity_page(0, 1))

@@ -388,6 +388,16 @@ def normalize_training_readiness(raw: Any, date: str) -> TrainingReadiness:
     )
 
 
+def normalize_training_readiness_range(raw: Any) -> dict[str, TrainingReadiness]:
+    """Readiness per day; Garmin lists several calculations a day, chosen as for one day."""
+    days: dict[str, list[Any]] = {}
+    for item in _list(raw):
+        cdate = _text(_map(item).get("calendarDate"))
+        if cdate is not None:
+            days.setdefault(cdate, []).append(item)
+    return {cdate: normalize_training_readiness(rows, cdate) for cdate, rows in days.items()}
+
+
 def normalize_body_battery(
     raw: Any, date: str, *, include_timeseries: bool = False
 ) -> BodyBatterySummary:
@@ -901,30 +911,28 @@ def normalize_hrv_range(raw: Any) -> dict[str, HrvSummary]:
     return result
 
 
-def normalize_resting_hr_range(raw: Any) -> dict[str, int]:
-    result: dict[str, int] = {}
-    for item in _list(raw):
+def normalize_daily_summary_range(raw: Any) -> dict[str, DailySummary]:
+    """The whole-day metrics garmin-owl reads from Garmin's range summaries, per day.
+
+    The range read nests its fields differently from the single-day summary and has no Body
+    Battery at wake. Verified live over a year: these four match the single-metric reads exactly.
+    """
+    result: dict[str, DailySummary] = {}
+    for item in _list(_map(raw).get("data")):
         data = _map(item)
         cdate = _text(data.get("calendarDate"))
-        value = _integer(data.get("value"))
-        if cdate is not None and value is not None:
-            result[cdate] = value
-    return result
-
-
-def normalize_stress_range(raw: Any) -> dict[str, int]:
-    """Garmin's per-day overall stress, the same figure as the daily summary's average.
-
-    Verified live: settled days match ``averageStressLevel`` from the daily summary exactly.
-    """
-    result: dict[str, int] = {}
-    for item in _list(raw):
-        root = _map(item)
-        cdate = _text(root.get("calendarDate"))
-        value = _integer(_map(root.get("values")).get("overallStressLevel"))
-        # Garmin uses negative levels for "not enough data", never as a measurement.
-        if cdate is not None and value is not None and value >= 0:
-            result[cdate] = value
+        if cdate is None:
+            continue
+        stress = _integer(_map(data.get("stress")).get("avgLevel"))
+        battery = _map(data.get("bodyBattery"))
+        result[cdate] = DailySummary(
+            date=cdate,
+            resting_hr_bpm=_integer(_map(data.get("heartRate")).get("restingValue")),
+            # Garmin uses negative levels for "not enough data", never as a measurement.
+            average_stress=stress if stress is not None and stress >= 0 else None,
+            body_battery_charged=_integer(battery.get("chargedValue")),
+            body_battery_drained=_integer(battery.get("drainedValue")),
+        )
     return result
 
 
@@ -947,16 +955,6 @@ def normalize_vo2max_range(raw: Any) -> dict[str, dict[str, float | None]]:
             day[f"vo2max_{sport}"] = value
             if sport == "generic":
                 day["fitness_age"] = _rounded(entry.get("fitnessAge"), 1)
-    return result
-
-
-def normalize_body_battery_range(raw: Any) -> dict[str, BodyBatterySummary]:
-    result: dict[str, BodyBatterySummary] = {}
-    for item in _list(raw):
-        data = _map(item)
-        cdate = _text(data.get("date"))
-        if cdate is not None:
-            result[cdate] = normalize_body_battery([data], cdate)
     return result
 
 

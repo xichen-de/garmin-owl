@@ -8,7 +8,11 @@ from typing import Any, ClassVar
 
 import pytest
 import requests
-from garminconnect import GarminConnectConnectionError
+from garminconnect import (
+    GarminConnectAuthenticationError,
+    GarminConnectConnectionError,
+    GarminConnectTooManyRequestsError,
+)
 
 import garmin_owl.auth as auth
 from garmin_owl.transport import IPv4FirstAdapter
@@ -82,18 +86,17 @@ def _token_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return store
 
 
-def test_saved_client_starts_offline_with_cached_session_metadata(
+def test_saved_client_starts_offline_and_removes_the_old_name_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = _token_store(tmp_path, monkeypatch)
-    auth._write_private_json(
-        store / auth.SESSION_METADATA_NAME,
-        {"display_name": "cached-user"},
-    )
+    legacy = store / auth.LEGACY_SESSION_NAME
+    legacy.write_text('{"display_name":"cached-user"}')
 
-    api = auth.load_saved_client()
+    auth.load_saved_client()
 
-    assert api.display_name == "cached-user"
+    assert not legacy.exists()
+    assert (store / "garmin_tokens.json").exists()
     adapter = FakeGarmin.clients[0]._api_session.get_adapter("https://connectapi.garmin.com/")
     assert isinstance(adapter, IPv4FirstAdapter)
     assert FakeGarmin.profile_calls == 0
@@ -103,12 +106,8 @@ def test_saved_client_starts_offline_with_cached_session_metadata(
 def test_near_expiry_token_is_refreshed_once_and_persisted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = _token_store(tmp_path, monkeypatch)
+    _token_store(tmp_path, monkeypatch)
     FakeGarmin.token = _token(time.time() + 60)
-    auth._write_private_json(
-        store / auth.SESSION_METADATA_NAME,
-        {"display_name": "cached-user"},
-    )
 
     auth.load_saved_client()
 
@@ -120,13 +119,9 @@ def test_near_expiry_token_is_refreshed_once_and_persisted(
 def test_refresh_failure_uses_still_valid_token_without_a_second_proactive_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = _token_store(tmp_path, monkeypatch)
+    _token_store(tmp_path, monkeypatch)
     FakeGarmin.token = _token(time.time() + 60)
     FakeGarmin.refresh_fails = True
-    auth._write_private_json(
-        store / auth.SESSION_METADATA_NAME,
-        {"display_name": "cached-user"},
-    )
 
     auth.load_saved_client()
 
@@ -146,14 +141,36 @@ def test_expired_token_refresh_failure_is_fast_and_actionable(
         auth.load_saved_client()
 
 
-def test_profile_is_fetched_once_then_reused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("answer", "logins", "exit_code"),
+    [
+        (None, 0, None),
+        (GarminConnectAuthenticationError("rejected"), 1, None),
+        (GarminConnectConnectionError("offline"), 0, 3),
+        (GarminConnectTooManyRequestsError("429"), 0, 2),
+    ],
+)
+def test_auth_command_asks_garmin_and_signs_in_only_when_tokens_are_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: Exception | None,
+    logins: int,
+    exit_code: int | None,
 ) -> None:
-    store = _token_store(tmp_path, monkeypatch)
+    _token_store(tmp_path, monkeypatch)
+    signed_in: list[bool] = []
 
-    first = auth.load_saved_client()
-    second = auth.load_saved_client()
+    def connectapi(self: FakeGarmin, path: str, **kwargs: Any) -> dict[str, str]:
+        if answer is not None:
+            raise answer
+        return {}
 
-    assert first.display_name == second.display_name == "cached-user"
-    assert FakeGarmin.profile_calls == 1
-    assert (store / auth.SESSION_METADATA_NAME).stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(FakeGarmin, "connectapi", connectapi)
+    monkeypatch.setattr(auth, "login_interactively", lambda: signed_in.append(True))
+    if exit_code is None:
+        auth.main()
+    else:
+        with pytest.raises(SystemExit) as stopped:
+            auth.main()
+        assert stopped.value.code == exit_code
+    assert len(signed_in) == logins

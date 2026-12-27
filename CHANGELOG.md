@@ -5,6 +5,9 @@
 - Add symptoms from Garmin's Lifestyle Logging: `get_symptom_log` and `get_symptom_items` read them, `preview_symptom_entry`/`commit_symptom_entry` log one, and `preview_symptom_item`/`commit_symptom_item` add one to your list. Every write needs a confirmed preview and is recorded first in `~/.garmin-owl/symptom-log.jsonl`.
 - The setting that allows writing notes now covers symptoms too, and is named **Allow writing notes and symptoms**. If you turned it off, it stays off.
 - Require `garminconnect` 0.3.23, which added the lifestyle endpoints.
+- A year of daily metrics now takes about 16 Garmin requests instead of about 42, because resting HR, Body Battery and stress come from one range read. The first request after updating reads these metrics again once.
+- Training readiness has a range read too: a year takes one request instead of hundreds spread over several calls, `get_recovery_trend` no longer reads it day by day, and `get_data_coverage` reports Garmin's own first and last date instead of the locally cached ones.
+- `garmin-owl` no longer saves your Garmin display name next to the tokens, and deletes the file earlier versions wrote. `garmin-owl-auth` now asks Garmin whether saved tokens still work instead of only checking that they load.
 
 ## 0.5.3
 

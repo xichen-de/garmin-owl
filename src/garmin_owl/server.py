@@ -166,11 +166,11 @@ SeriesMetrics = Annotated[
     Field(
         min_length=1,
         description=(
-            "Metrics to return; omit for every range-readable metric (all except "
+            "Metrics to return; omit for the default metrics (all except "
             "body_battery_at_wake and training_readiness). Ask only for what the question "
-            "needs. body_battery_at_wake and training_readiness have no Garmin range read: "
-            "each uncached day costs one request, at most 60 per call, so request them only "
-            "when needed and expect to call again to finish a long range."
+            "needs. body_battery_at_wake has no Garmin range read: each uncached day costs "
+            "one request, at most 60 per call, so request it only when needed and expect to "
+            "call again to finish a long range."
         ),
     ),
 ]
@@ -645,9 +645,8 @@ def get_recovery_trend(
     28 days, call get_recovery for individual dates. Each comparison discloses its baseline
     dates and sample count; days without data are listed in missing_dates, never filled in.
 
-    Readiness is read one day at a time, so a first request for a long window can take longer;
-    later requests reuse the local cache. If Garmin rate-limits partway, the trend is still
-    returned, with an availability notice naming the days whose readiness is unknown.
+    If Garmin rate-limits the readiness read, the trend is still returned, with an availability
+    notice saying that readiness is unknown.
 
     Field notes: body_battery_charged/drained are whole-day totals, while
     body_battery_change_during_sleep is the overnight change. hrv_weekly_average_ms is Garmin's
@@ -1147,8 +1146,7 @@ def get_data_coverage(
 
     Use before any long-range or "since the beginning" analysis to choose start_date instead of
     probing dates one by one; use get_daily_series or get_period_summary next, whose coverage
-    shows the gaps inside the span. Families without any data are omitted. Training readiness
-    has no Garmin range read, so its dates cover locally cached days only (method says so).
+    shows the gaps inside the span. Families without any data are omitted.
     Devices list model, status, registration date and primary flag; never serial numbers.
 
     Costs about 20 Garmin requests and a complete answer is cached for 24 hours.

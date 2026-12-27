@@ -95,7 +95,7 @@ Only metrics an activity actually recorded are returned. An indoor session has n
 | `get_period_summary` | Per-month (up to 3 years) or per-week (up to 1 year) mean, SD, min, max and day count for the same metrics |
 | `get_vo2max_history` | Garmin's VO2 max estimates and fitness age over up to 3 years |
 
-These read Garmin's range endpoints in the largest chunks Garmin accepts and cache every day, so a year of daily metrics costs about 40 Garmin requests the first time and none afterwards. "Monthly resting HR and HRV for the last 15 months" is one `get_period_summary` call (4 Garmin requests, about 4k characters), where it used to take about 130 single-day calls. Readiness and Body Battery at wake have no range read in Garmin, so they cost one request per day and are only read when asked for (at most 60 per call; ask again to continue).
+These read Garmin's range endpoints in the largest chunks Garmin accepts and cache every day, so a year of daily metrics costs about 16 Garmin requests the first time and none afterwards. "Monthly resting HR and HRV for the last 15 months" is one `get_period_summary` call (4 Garmin requests, about 4k characters), where it used to take about 130 single-day calls. Readiness is only read when asked for, and costs one more request per year. Body Battery at wake has no range read in Garmin, so it costs one request per day and is also only read when asked for (at most 60 per call; ask again to continue).
 
 ### Dates and range limits
 

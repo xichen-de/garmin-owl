@@ -2,9 +2,9 @@
 
 Each metric belongs to one Garmin source. Range sources are read in the largest chunks Garmin
 accepts and stored per day in ``daily_series``, including days Garmin returned nothing for, so a
-long history costs a handful of requests once and nothing afterwards. The two metrics Garmin
-exposes only per day (training readiness, Body Battery at wake) reuse the single-day cache and
-are opt-in because a year of them is one request per day.
+long history costs a handful of requests once and nothing afterwards. Body Battery at wake, which
+Garmin exposes only per day, reuses the single-day cache and is opt-in because a year of it is
+one request per day.
 """
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ from statistics import fmean, stdev
 from typing import Any
 
 from .client import (
-    BODY_BATTERY_RANGE_DAYS,
-    STRESS_RANGE_DAYS,
     GarminDataClient,
     GarminOwlAuthError,
     GarminOwlError,
@@ -43,11 +41,10 @@ from .models import (
     Vo2MaxPoint,
 )
 from .normalize import (
-    normalize_body_battery_range,
+    normalize_daily_summary_range,
     normalize_hrv_range,
-    normalize_resting_hr_range,
     normalize_sleep_range,
-    normalize_stress_range,
+    normalize_training_readiness_range,
     normalize_vo2max_range,
 )
 from .notices import RATE_LIMITED, RETRIEVAL_FAILED
@@ -69,9 +66,10 @@ METRIC_UNITS: dict[str, str] = {
     "training_readiness": "score 0-100",
 }
 SERIES_METRICS = tuple(METRIC_UNITS)
-# Garmin has no range read for these: one request per day, so callers must ask for them.
-PER_DAY_METRICS = ("body_battery_at_wake", "training_readiness")
-DEFAULT_METRICS = tuple(metric for metric in SERIES_METRICS if metric not in PER_DAY_METRICS)
+# Garmin has no range read for this one: it costs one request per day.
+AT_WAKE = "body_battery_at_wake"
+OPT_IN_METRICS = (AT_WAKE, "training_readiness")
+DEFAULT_METRICS = tuple(metric for metric in SERIES_METRICS if metric not in OPT_IN_METRICS)
 _INTEGER_METRICS = frozenset(
     {
         "resting_hr",
@@ -92,16 +90,24 @@ RANGE_REQUEST_BUDGET = 150
 PER_DAY_REQUEST_BUDGET = 60
 HRV_RANGE_DAYS = 366  # verified live: "Exceeded max date difference (366 days)"
 SLEEP_RANGE_DAYS = 28  # Garmin's sleep stats limit; upstream would otherwise split silently
-RESTING_HR_RANGE_DAYS = 366
+DAILY_SUMMARY_RANGE_DAYS = 366  # verified live: "must be P1Y or less"
+READINESS_RANGE_DAYS = 366  # verified live: 366 days succeed, 400 answer HTTP 400
 VO2MAX_RANGE_DAYS = 366  # one request served 449 days live; 366 keeps a margin
 
 Values = dict[str, dict[str, float | None]]
 
 
-def _rhr(client: GarminDataClient, start: str, end: str) -> Values:
+def _daily_summary(client: GarminDataClient, start: str, end: str) -> Values:
     return {
-        cdate: {"resting_hr": value}
-        for cdate, value in normalize_resting_hr_range(client.resting_hr_range(start, end)).items()
+        cdate: {
+            "resting_hr": item.resting_hr_bpm,
+            "body_battery_charged": item.body_battery_charged,
+            "body_battery_drained": item.body_battery_drained,
+            "stress_avg": item.average_stress,
+        }
+        for cdate, item in normalize_daily_summary_range(
+            client.daily_summary_range(start, end)
+        ).items()
     }
 
 
@@ -133,19 +139,12 @@ def _sleep(client: GarminDataClient, start: str, end: str) -> Values:
     }
 
 
-def _body_battery(client: GarminDataClient, start: str, end: str) -> Values:
+def _readiness(client: GarminDataClient, start: str, end: str) -> Values:
     return {
-        cdate: {"body_battery_charged": item.charged, "body_battery_drained": item.drained}
-        for cdate, item in normalize_body_battery_range(
-            client.body_battery_range(start, end)
+        cdate: {"training_readiness": item.score}
+        for cdate, item in normalize_training_readiness_range(
+            client.training_readiness_range(start, end)
         ).items()
-    }
-
-
-def _stress(client: GarminDataClient, start: str, end: str) -> Values:
-    return {
-        cdate: {"stress_avg": value}
-        for cdate, value in normalize_stress_range(client.stress_range(start, end)).items()
     }
 
 
@@ -162,7 +161,12 @@ class _Source:
 
 
 _SOURCES = (
-    _Source("resting_hr_range", RESTING_HR_RANGE_DAYS, ("resting_hr",), _rhr),
+    _Source(
+        "daily_summary_range",
+        DAILY_SUMMARY_RANGE_DAYS,
+        ("resting_hr", "body_battery_charged", "body_battery_drained", "stress_avg"),
+        _daily_summary,
+    ),
     _Source(
         "hrv_range",
         HRV_RANGE_DAYS,
@@ -175,13 +179,7 @@ _SOURCES = (
         ("sleep_score", "sleep_hr", "sleep_duration", "respiration", "skin_temp_deviation"),
         _sleep,
     ),
-    _Source(
-        "body_battery_range",
-        BODY_BATTERY_RANGE_DAYS,
-        ("body_battery_charged", "body_battery_drained"),
-        _body_battery,
-    ),
-    _Source("stress_range", STRESS_RANGE_DAYS, ("stress_avg",), _stress),
+    _Source("readiness_range", READINESS_RANGE_DAYS, ("training_readiness",), _readiness),
 )
 # Not a daily-series metric: Garmin updates it only on some days, so it has its own tool.
 VO2MAX_SOURCE = _Source(
@@ -287,11 +285,10 @@ class SeriesReader:
                 source.name, source.stored, {cdate: values.get(cdate, {}) for cdate in chunk}
             )
 
-    def _per_day(self, metric: str, days: list[str], budget: _Budget) -> dict[str, float]:
-        resource = "readiness" if metric == "training_readiness" else "daily"
+    def _at_wake(self, days: list[str], budget: _Budget) -> dict[str, float]:
         # Days Garmin confirmed it has nothing for are recorded here (NULL), so they cost no
         # request again until their freshness lapses, exactly like empty range-read days.
-        missing_source = f"per_day_{metric}"
+        missing_source = f"per_day_{AT_WAKE}"
         confirmed = self.database.series_fetched(missing_source, days[0], days[-1])
         now = datetime.now().astimezone()
         result: dict[str, float] = {}
@@ -300,37 +297,25 @@ class SeriesReader:
                 date.fromisoformat(cdate), confirmed[cdate], now
             ):
                 continue
-            if not self.database.is_fresh(resource, cdate):
-                # A cold readiness day also reads the daily summary it is stored with.
-                cost = (
-                    2 if resource == "readiness" and self.database.get_daily(cdate) is None else 1
-                )
-                if budget.failure is not None or budget.per_day_left < cost:
-                    budget.unread.setdefault(metric, []).append(cdate)
+            if not self.database.is_fresh("daily", cdate):
+                if budget.failure is not None or budget.per_day_left <= 0:
+                    budget.unread.setdefault(AT_WAKE, []).append(cdate)
                     continue
-                before = sum(self.client.request_counts().values())
+                budget.per_day_left -= 1
                 try:
-                    self.sync.ensure_resource(resource, cdate)
+                    self.sync.ensure_resource("daily", cdate)
                 except GarminOwlAuthError:
                     raise
                 except GarminOwlMissingDataError:
-                    self.database.put_series(missing_source, (metric,), {cdate: {}})
+                    self.database.put_series(missing_source, (AT_WAKE,), {cdate: {}})
                     continue
                 except GarminOwlError as exc:
                     budget.failure = exc
-                    budget.unread.setdefault(metric, []).append(cdate)
+                    budget.unread.setdefault(AT_WAKE, []).append(cdate)
                     continue
-                finally:
-                    # Charge what was actually requested, failed reads included.
-                    budget.per_day_left -= sum(self.client.request_counts().values()) - before
-            if metric == "training_readiness":
-                readiness = self.database.get_readiness(cdate)
-                value = readiness.score if readiness is not None else None
-            else:
-                daily = self.database.get_daily(cdate)
-                value = daily.body_battery_at_wake if daily is not None else None
-            if value is not None:
-                result[cdate] = float(value)
+            daily = self.database.get_daily(cdate)
+            if daily is not None and daily.body_battery_at_wake is not None:
+                result[cdate] = float(daily.body_battery_at_wake)
         return result
 
     def read(
@@ -344,11 +329,7 @@ class SeriesReader:
             if wanted & set(source.stored):
                 self._fill_range(source, days, budget)
         stored = self.database.get_series(days[0], days[-1], tuple(sorted(wanted)))
-        per_day = {
-            metric: self._per_day(metric, days, budget)
-            for metric in metrics
-            if metric in PER_DAY_METRICS
-        }
+        at_wake = self._at_wake(days, budget) if AT_WAKE in metrics else {}
         values: dict[str, dict[str, float | int]] = {}
         fallback_days = 0
         for cdate in days:
@@ -356,8 +337,8 @@ class SeriesReader:
             row: dict[str, float | int] = {}
             for metric in metrics:
                 value: float | None
-                if metric in PER_DAY_METRICS:
-                    value = per_day[metric].get(cdate)
+                if metric == AT_WAKE:
+                    value = at_wake.get(cdate)
                 elif metric == "hrv_nightly":
                     value = day.get("hrv_nightly_average")
                     if value is None and day.get("hrv_last_night") is not None:

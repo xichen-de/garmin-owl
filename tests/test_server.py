@@ -132,16 +132,18 @@ def test_typed_outputs_preserve_service_payloads(
     ):
         monkeypatch.setattr(fake, method, lambda date: {}, raising=False)
     symptom = {
-        "behaviourId": 38, "name": "Migraines", "category": "LIFE_STATUS",
-        "measurementType": "NONE", "tracked": True, "logStatus": "YES",
+        "behaviourId": 38,
+        "name": "Migraines",
+        "category": "LIFE_STATUS",
+        "measurementType": "NONE",
+        "tracked": True,
+        "logStatus": "YES",
     }
     for method, answer in (
         ("get_lifestyle_behaviors", [symptom]),
         ("get_lifestyle_logging_data", {"dailyLogsReport": [symptom]}),
     ):
-        monkeypatch.setattr(
-            fake, method, lambda *dates, answer=answer: answer, raising=False
-        )
+        monkeypatch.setattr(fake, method, lambda *dates, answer=answer: answer, raising=False)
     service = GarminTools(_client(fake), GarminDatabase(tmp_path / "schema.sqlite"))
     monkeypatch.setattr(server, "get_tools", lambda: service)
 

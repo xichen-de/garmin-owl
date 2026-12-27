@@ -18,18 +18,21 @@ from garminconnect import GarminConnectNotFoundError, GarminConnectTooManyReques
 from test_tools import FakeGarmin, _client
 
 from garmin_owl.database import GarminDatabase
-from garmin_owl.normalize import normalize_stress_range
+from garmin_owl.normalize import (
+    normalize_daily_summary_range,
+    normalize_training_readiness,
+    normalize_training_readiness_range,
+)
 from garmin_owl.series import DEFAULT_METRICS, SERIES_METRICS
 from garmin_owl.tools import GarminOwlInputError, GarminTools
 
 END = date.today() - timedelta(days=3)
 SIZE_BUDGET = 48_000
 LIMITS = {
-    "get_rhr_daily": 366,
+    "get_daily_summaries": 366,
+    "get_training_readiness_range": 366,
     "get_hrv_data_range": 366,
     "get_sleep_daily": 28,
-    "get_body_battery": 31,
-    "stress": 28,
 }
 
 
@@ -60,12 +63,24 @@ class HistoryGarmin(FakeGarmin):
     def _n(day: str) -> int:
         return date.fromisoformat(day).toordinal()
 
-    def get_rhr_daily(self, startdate: str, enddate: str) -> list[dict[str, Any]]:
+    def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
         rows = [
-            {"calendarDate": day, "value": 50 + self._n(day) % 5}
-            for day in self._days("get_rhr_daily", startdate, enddate)
+            {
+                "calendarDate": day,
+                "heartRate": {"restingValue": 50 + self._n(day) % 5},
+                "bodyBattery": {"chargedValue": 60, "drainedValue": 55},
+                "stress": {"avgLevel": 30},
+            }
+            for day in self._days("get_daily_summaries", start, end)
         ]
-        return self._record("get_rhr_daily", rows)
+        return self._record("get_daily_summaries", {"data": rows})
+
+    def get_training_readiness_range(self, start: str, end: str) -> list[dict[str, Any]]:
+        rows = [
+            {"calendarDate": day, "score": 75}
+            for day in self._days("get_training_readiness_range", start, end)
+        ]
+        return self._record("get_training_readiness_range", rows)
 
     def get_hrv_data_range(self, startdate: str, enddate: str) -> dict[str, Any]:
         rows = [
@@ -95,23 +110,6 @@ class HistoryGarmin(FakeGarmin):
         ]
         return self._record("get_sleep_daily", rows)
 
-    def get_body_battery(self, startdate: str, enddate: str | None = None) -> list[dict[str, Any]]:
-        rows = [
-            {"date": day, "charged": 60, "drained": 55}
-            for day in self._days("get_body_battery", startdate, enddate or startdate)
-        ]
-        return self._record("get_body_battery", rows)
-
-    def connectapi(self, path: str, **kwargs: Any) -> Any:
-        prefix = "/usersummary-service/stats/stress/daily/"
-        assert path.startswith(prefix), path
-        start, end = path.removeprefix(prefix).split("/")
-        rows = [
-            {"calendarDate": day, "values": {"overallStressLevel": 30, "highStressDuration": 60}}
-            for day in self._days("stress", start, end)
-        ]
-        return self._record("stress_daily", rows)
-
 
 def _tools(fake: FakeGarmin, tmp_path: Path) -> GarminTools:
     return GarminTools(_client(fake), GarminDatabase(tmp_path / "garmin.sqlite"))
@@ -133,11 +131,9 @@ def test_a_year_of_daily_metrics_costs_a_few_range_reads_once(tmp_path: Path) ->
     assert first["columns"] == ["date", *DEFAULT_METRICS]
     counts = {name: fake.calls.count(name) for name in set(fake.calls)}
     assert counts == {
-        "get_rhr_daily": 1,
+        "get_daily_summaries": 1,
         "get_hrv_data_range": 1,
         "get_sleep_daily": 14,
-        "get_body_battery": 12,
-        "stress_daily": 14,
     }
     calls = len(fake.calls)
     assert tools.get_daily_series(_start(366), END.isoformat()) == first
@@ -163,8 +159,11 @@ def test_missing_days_are_omitted_never_zero(tmp_path: Path) -> None:
 
 def test_a_partially_missing_day_keeps_null_for_the_absent_metric(tmp_path: Path) -> None:
     class NoStressGarmin(HistoryGarmin):
-        def connectapi(self, path: str, **kwargs: Any) -> Any:
-            return self._record("stress_daily", [])
+        def get_daily_summaries(self, start: str, end: str) -> dict[str, Any]:
+            data = super().get_daily_summaries(start, end)
+            for row in data["data"]:
+                del row["stress"]
+            return data
 
     result = _tools(NoStressGarmin(), tmp_path).get_daily_series(
         _start(3), END.isoformat(), ["resting_hr", "stress_avg"]
@@ -204,47 +203,55 @@ def test_rate_limit_keeps_what_was_read_and_the_next_call_continues(tmp_path: Pa
     assert not any(item["field"] == "sleep_score" for item in second.get("availability", []))
 
 
-def test_per_day_metrics_are_opt_in_and_budgeted_by_real_requests(tmp_path: Path) -> None:
+def test_readiness_is_opt_in_and_costs_one_request_a_year(tmp_path: Path) -> None:
     fake = HistoryGarmin()
     tools = _tools(fake, tmp_path)
-    tools.get_daily_series(_start(90), END.isoformat())
-    assert "get_training_readiness" not in fake.calls
+    tools.get_daily_series(_start(366), END.isoformat())
+    assert "get_training_readiness_range" not in fake.calls
     fake.calls.clear()
-    # A cold readiness day costs two Garmin requests: readiness and its daily summary.
-    result = tools.get_daily_series(_start(90), END.isoformat(), ["training_readiness"])
-    assert len(fake.calls) == 60, "the per-day budget counts requests, not days"
-    assert fake.calls.count("get_training_readiness") == 30
+    for _ in range(2):
+        result = tools.get_daily_series(_start(366), END.isoformat(), ["training_readiness"])
+        assert fake.calls == ["get_training_readiness_range"]
+        assert "availability" not in result
+        assert result["coverage"][0]["days_with_value"] == 366
+
+
+def test_per_day_metric_is_opt_in_and_budgeted(tmp_path: Path) -> None:
+    class AtWake(HistoryGarmin):
+        def get_user_summary(self, cdate: str) -> dict[str, Any]:
+            return self._record("get_user_summary", {"bodyBatteryAtWakeTime": 80})
+
+    fake = AtWake()
+    tools = _tools(fake, tmp_path)
+    tools.get_daily_series(_start(90), END.isoformat())
+    assert "get_user_summary" not in fake.calls
+    fake.calls.clear()
+    result = tools.get_daily_series(_start(90), END.isoformat(), ["body_battery_at_wake"])
+    assert fake.calls == ["get_user_summary"] * 60
     notice = result["availability"][0]
     assert notice["status"] == "request_budget_reached"
-    assert notice["message"].startswith("Not retrieved for 60 day(s)")
-    for _ in range(2):
-        again = tools.get_daily_series(_start(90), END.isoformat(), ["training_readiness"])
-    assert fake.calls.count("get_training_readiness") == 90
-    assert len(fake.calls) == 180
+    assert notice["message"].startswith("Not retrieved for 30 day(s)")
+    again = tools.get_daily_series(_start(90), END.isoformat(), ["body_battery_at_wake"])
+    assert fake.calls == ["get_user_summary"] * 90
     assert "availability" not in again
     assert again["coverage"][0]["days_with_value"] == 90
 
 
 def test_unsupported_per_day_metric_is_budgeted_and_cached_as_missing(tmp_path: Path) -> None:
-    class NoReadiness(HistoryGarmin):
-        def get_training_readiness(self, cdate: str) -> list[dict[str, Any]]:
-            self.calls.append("get_training_readiness")
+    class NoSummary(HistoryGarmin):
+        def get_user_summary(self, cdate: str) -> dict[str, Any]:
+            self.calls.append("get_user_summary")
             raise GarminConnectNotFoundError("unsupported")
 
-    fake = NoReadiness()
+    fake = NoSummary()
     tools = _tools(fake, tmp_path)
-    first = tools.get_daily_series(_start(366), END.isoformat(), ["training_readiness"])
-    assert len(fake.calls) <= 60, "missing-data reads spend the budget too"
+    metrics = ["body_battery_at_wake"]
+    first = tools.get_daily_series(_start(100), END.isoformat(), metrics)
+    assert len(fake.calls) == 60, "missing-data reads spend the budget too"
     assert first["availability"][0]["status"] == "request_budget_reached"
-    calls = 0
-    while "availability" in tools.get_daily_series(
-        _start(366), END.isoformat(), ["training_readiness"]
-    ):
-        calls += 1
-        assert calls < 20, "every call must make progress"
-    total = len(fake.calls)
-    final = tools.get_daily_series(_start(366), END.isoformat(), ["training_readiness"])
-    assert len(fake.calls) == total, "confirmed-missing days are not requested again"
+    tools.get_daily_series(_start(100), END.isoformat(), metrics)
+    final = tools.get_daily_series(_start(100), END.isoformat(), metrics)
+    assert len(fake.calls) == 100, "confirmed-missing days are not requested again"
     assert final["coverage"][0]["days_with_value"] == 0
 
 
@@ -343,13 +350,32 @@ def test_every_metric_is_documented_with_a_unit(tmp_path: Path) -> None:
     assert set(result["units"]) == set(SERIES_METRICS)
 
 
-def test_stress_range_drops_garmins_negative_not_enough_data_levels() -> None:
-    raw = [
-        {"calendarDate": "2026-10-01", "values": {"overallStressLevel": 31}},
-        {"calendarDate": "2026-10-02", "values": {"overallStressLevel": -1}},
-        {"calendarDate": "2026-10-03", "values": {}},
+def test_summary_range_drops_garmins_negative_not_enough_data_levels() -> None:
+    raw = {
+        "data": [
+            {"calendarDate": "2026-10-01", "stress": {"avgLevel": 31}},
+            {"calendarDate": "2026-10-02", "stress": {"avgLevel": -1}},
+            {"calendarDate": "2026-10-03"},
+        ]
+    }
+    days = normalize_daily_summary_range(raw)
+    assert [day.average_stress for day in days.values()] == [31, None, None]
+
+
+def test_readiness_range_picks_the_same_calculation_as_the_single_day_read() -> None:
+    day = [
+        {"calendarDate": "2026-10-01", "score": 40, "timestamp": "2026-10-01T15:00:00.0"},
+        {
+            "calendarDate": "2026-10-01",
+            "score": 70,
+            "timestamp": "2026-10-01T05:00:00.0",
+            "inputContext": "AFTER_WAKEUP_RESET",
+        },
     ]
-    assert normalize_stress_range(raw) == {"2026-10-01": 31}
+    other = [{"calendarDate": "2026-10-02", "score": 55}]
+    result = normalize_training_readiness_range([*other, *day])
+    assert result["2026-10-01"] == normalize_training_readiness(day, "2026-10-01")
+    assert (result["2026-10-01"].score, result["2026-10-02"].score) == (70, 55)
 
 
 def test_fifteen_months_of_monthly_rhr_and_hrv_is_one_call(tmp_path: Path) -> None:
@@ -359,4 +385,4 @@ def test_fifteen_months_of_monthly_rhr_and_hrv_is_one_call(tmp_path: Path) -> No
         _start(449), END.isoformat(), "month", ["resting_hr", "hrv_nightly"]
     )
     assert len(result["periods"]) in (15, 16)
-    assert sorted(fake.calls) == ["get_hrv_data_range"] * 2 + ["get_rhr_daily"] * 2
+    assert sorted(fake.calls) == ["get_daily_summaries"] * 2 + ["get_hrv_data_range"] * 2

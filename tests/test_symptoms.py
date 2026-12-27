@@ -39,7 +39,10 @@ class SymptomGarmin:
     def _raw(self, item_id: int) -> dict[str, Any]:
         name, category, kind = self.items[item_id]
         return {
-            "behaviourId": item_id, "name": name, "category": category, "measurementType": kind,
+            "behaviourId": item_id,
+            "name": name,
+            "category": category,
+            "measurementType": kind,
         }
 
     def _read(self, *call: Any) -> None:
@@ -62,9 +65,7 @@ class SymptomGarmin:
                 if amount is not None:
                     row["details"] = [{"amount": amount}]
             rows.append(row)
-        week = [
-            (date.fromisoformat(cdate) - timedelta(days=back)).isoformat() for back in range(7)
-        ]
+        week = [(date.fromisoformat(cdate) - timedelta(days=back)).isoformat() for back in range(7)]
         counts = [
             {"calendarDate": d, "completedTracking": sum(day == d for _, day in self.logs)}
             for d in week
@@ -130,11 +131,16 @@ def item_token(tools: GarminTools, *args: Any) -> str:
 def test_items_list_only_symptoms() -> None:
     result = make(SymptomGarmin()).get_symptom_items()
     assert [item["name"] for item in result["items"]] == [
-        "Migraines", "Allergy Symptoms", "Headache",
+        "Migraines",
+        "Allergy Symptoms",
+        "Headache",
     ]
     assert result["items"][2] == {
-        "item_id": HEADACHE, "name": "Headache", "custom": True,
-        "takes_amount": True, "tracked": True,
+        "item_id": HEADACHE,
+        "name": "Headache",
+        "custom": True,
+        "takes_amount": True,
+        "tracked": True,
     }
 
 
@@ -147,8 +153,13 @@ def test_log_skips_only_days_garmin_counts_as_empty_and_leaves_out_other_behavio
     }
     result = make(fake).get_symptom_log("2026-10-01", "2026-10-10")
     assert result["entries"] == [
-        {"date": "2026-10-02", "item_id": HEADACHE, "name": "Headache", "present": True,
-         "amount": 3},
+        {
+            "date": "2026-10-02",
+            "item_id": HEADACHE,
+            "name": "Headache",
+            "present": True,
+            "amount": 3,
+        },
         {"date": "2026-10-05", "item_id": MIGRAINES, "name": "Migraines", "present": False},
     ]
     # The 10th vouches for the 4th to 9th, the 5th for the 3rd to 4th, the 2nd for the 1st.
@@ -200,9 +211,7 @@ def test_entry_preview_writes_nothing_and_commit_writes_once() -> None:
     assert (preview["name"], preview["date"]) == ("Headache", TODAY)
     assert fake.writes == [] and audit() == []
 
-    result = tools.commit_symptom_entry(
-        HEADACHE, TODAY, preview["confirmation_token"], True, 3
-    )
+    result = tools.commit_symptom_entry(HEADACHE, TODAY, preview["confirmation_token"], True, 3)
     assert fake.writes == [("log", HEADACHE, TODAY, True, 3)]
     assert result["verified"] is True
     assert (result["previous"]["amount"], result["entry"]["amount"]) == (2, 3)
@@ -319,7 +328,11 @@ def test_new_item_is_created_and_every_tracked_item_stays_tracked() -> None:
         ("track", [MEALS, MIGRAINES, HEADACHE, 901], TODAY),
     ]
     assert result["item"] == {
-        "item_id": 901, "name": "嗓子疼", "custom": True, "takes_amount": True, "tracked": True,
+        "item_id": 901,
+        "name": "嗓子疼",
+        "custom": True,
+        "takes_amount": True,
+        "tracked": True,
     }
     assert audit()[0]["tracked_before"] == [MEALS, MIGRAINES, HEADACHE]
 
@@ -335,8 +348,13 @@ def test_existing_untracked_item_is_only_tracked() -> None:
 
 @pytest.mark.parametrize(
     ("name", "message"),
-    [("headache", "already exists"), ("Healthy Meals", "not a symptom"), (" ", "printable"),
-     ("a\nb", "printable"), ("x" * 51, "printable")],
+    [
+        ("headache", "already exists"),
+        ("Healthy Meals", "not a symptom"),
+        (" ", "printable"),
+        ("a\nb", "printable"),
+        ("x" * 51, "printable"),
+    ],
 )
 def test_unsuitable_items_are_refused(name: str, message: str) -> None:
     fake = SymptomGarmin()
@@ -426,11 +444,13 @@ def test_upstream_requests_carry_only_the_intended_fields(
     assert log[2].pop("updateTimestamp")
     assert log[2] == {"logStatus": "YES", "details": [{"amount": 3}]}
     assert create == (
-        "POST", "/lifestylelogging-service/behaviours/batch",
+        "POST",
+        "/lifestylelogging-service/behaviours/batch",
         [{"name": "Headache", "measurementType": "QUANTITY", "sleepRelated": False}],
     )
     assert track == (
-        "PUT", "/lifestylelogging-service/trackedBehaviours",
+        "PUT",
+        "/lifestylelogging-service/trackedBehaviours",
         {"trackedBehaviours": [4, 38], "calendarDate": "2026-10-02", "userProfilePk": 77},
     )
 

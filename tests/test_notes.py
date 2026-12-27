@@ -332,7 +332,7 @@ def test_cache_failure_is_not_reported_as_a_failed_write(
 
 
 def test_unicode_round_trip() -> None:
-    text = "Bench 5×5 @27.5kg äöüß 深蹲 💪\n\n20 lunges & <b> \"q\" \\"  # noqa: RUF001
+    text = 'Bench 5×5 @27.5kg äöüß 深蹲 💪\n\n20 lunges & <b> "q" \\'  # noqa: RUF001
     fake = NoteGarmin()
     tools = make(fake)
     result = tools.commit_activity_note(ID, text, token(tools, text))
@@ -342,8 +342,16 @@ def test_unicode_round_trip() -> None:
 
 @pytest.mark.parametrize(
     ("value", "enabled"),
-    [(None, True), ("1", True), ("true", True), ("On", True), ("0", False), ("false", False),
-     ("", False), ("${user_config.enable_writes}", False)],
+    [
+        (None, True),
+        ("1", True),
+        ("true", True),
+        ("On", True),
+        ("0", False),
+        ("false", False),
+        ("", False),
+        ("${user_config.enable_writes}", False),
+    ],
 )
 def test_switch_is_on_by_default_and_unknown_values_are_off(
     monkeypatch: pytest.MonkeyPatch, value: str | None, enabled: bool

@@ -9,7 +9,6 @@ import getpass
 import json
 import logging
 import os
-import secrets
 import stat
 import sys
 import time
@@ -29,7 +28,8 @@ from garminconnect import (
 from .transport import prefer_ipv4
 
 DEFAULT_TOKEN_STORE = Path("~/.garminconnect").expanduser()
-SESSION_METADATA_NAME = "garmin-owl-session.json"
+# Versions up to 0.5.3 kept the display name here; nothing reads it any more.
+LEGACY_SESSION_NAME = "garmin-owl-session.json"
 REFRESH_LOCK_NAME = ".garmin-owl-refresh.lock"
 REFRESH_AHEAD_SECONDS = 15 * 60
 REFRESH_TIMEOUT_SECONDS = 8.0
@@ -58,10 +58,6 @@ def _state_directory(path: Path) -> Path:
     return path if path.is_dir() else path.parent
 
 
-def _session_metadata_path(path: Path) -> Path:
-    return _state_directory(path) / SESSION_METADATA_NAME
-
-
 def _jwt_expiry(token: str | None) -> datetime | None:
     """Read an unverified JWT expiry for refresh scheduling only.
 
@@ -80,52 +76,6 @@ def _jwt_expiry(token: str | None) -> datetime | None:
         return datetime.fromtimestamp(float(raw_expiry), UTC)
     except (IndexError, ValueError, TypeError, OverflowError, OSError, json.JSONDecodeError):
         return None
-
-
-def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
-    """Atomically write owner-only session metadata without following a planted symlink."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.suppress(OSError):
-        path.parent.chmod(0o700)
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    try:
-        descriptor = os.open(temporary, flags, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            json.dump(payload, output, separators=(",", ":"))
-        temporary.replace(path)
-        path.chmod(0o600)
-    except Exception:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
-        raise
-
-
-def _load_session_metadata(api: Garmin, path: Path) -> bool:
-    try:
-        payload = json.loads(_session_metadata_path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    display_name = payload.get("display_name")
-    if not isinstance(display_name, str) or not display_name.strip():
-        return False
-    api.display_name = display_name
-    # Older development builds briefly wrote two unnecessary profile fields. Minimize any
-    # existing sidecar on read as well as writing only the required display name going forward.
-    if set(payload) != {"display_name"}:
-        _write_private_json(_session_metadata_path(path), {"display_name": display_name})
-    return True
-
-
-def _save_session_metadata(api: Garmin, path: Path) -> None:
-    if not isinstance(api.display_name, str) or not api.display_name.strip():
-        return
-    _write_private_json(
-        _session_metadata_path(path),
-        {"display_name": api.display_name},
-    )
 
 
 @contextmanager
@@ -208,20 +158,6 @@ def _refresh_saved_token(api: Garmin, path: Path) -> None:
             ) from exc
 
 
-def _load_profile_once(api: Garmin, path: Path) -> None:
-    """Fetch only the profile field Owl needs, with one bounded request."""
-    profile = api.connectapi("/userprofile-service/socialProfile", timeout=REFRESH_TIMEOUT_SECONDS)
-    display_name = profile.get("displayName") if isinstance(profile, dict) else None
-    if not isinstance(display_name, str) or not display_name.strip():
-        raise GarminConnectAuthenticationError(
-            "Garmin profile did not provide the display name required for data reads."
-        )
-    api.display_name = display_name
-    full_name = profile.get("fullName")
-    api.full_name = full_name if isinstance(full_name, str) else None
-    _save_session_metadata(api, path)
-
-
 def load_saved_client() -> Garmin:
     path = token_store_path()
     if not path.exists():
@@ -236,8 +172,8 @@ def load_saved_client() -> Garmin:
     api.client.load(str(path))
     _bound_refresh_transport(api)
     _refresh_saved_token(api, path)
-    if not _load_session_metadata(api, path):
-        _load_profile_once(api, path)
+    with contextlib.suppress(OSError):
+        (_state_directory(path) / LEGACY_SESSION_NAME).unlink()
     secure_token_store(path)
     return api
 
@@ -260,7 +196,6 @@ def login_interactively() -> Garmin:
         )
         password = ""  # Minimize the plaintext credential's lifetime in this scope.
         api.login(str(path))
-        _save_session_metadata(api, path)
         secure_token_store(path)
         return api
     finally:
@@ -271,11 +206,18 @@ def main() -> None:
     path = token_store_path()
     try:
         try:
-            load_saved_client()
-            print(f"Existing Garmin tokens are valid at {path}")
-            return
+            api = load_saved_client()
         except (FileNotFoundError, GarminConnectAuthenticationError, GarminConnectConnectionError):
-            pass
+            api = None
+        if api is not None:
+            # Loading is offline, so ask Garmin whether it still accepts these tokens. An outage
+            # is reported as one: signing in again would not help.
+            with contextlib.suppress(GarminConnectAuthenticationError):
+                api.connectapi(
+                    "/userprofile-service/socialProfile", timeout=REFRESH_TIMEOUT_SECONDS
+                )
+                print(f"Existing Garmin tokens are valid at {path}")
+                return
         login_interactively()
         print(f"Login successful. Tokens saved with private permissions at {path}")
         print("Treat this directory like a password; it contains a refresh token.")

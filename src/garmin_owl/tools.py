@@ -62,19 +62,19 @@ from .normalize import (
     normalize_activities,
     normalize_activity_detail,
     normalize_body_battery,
-    normalize_body_battery_range,
     normalize_body_composition,
     normalize_cycle,
     normalize_daily_summary,
+    normalize_daily_summary_range,
     normalize_hrv,
     normalize_hrv_range,
-    normalize_resting_hr_range,
     normalize_running_tolerance,
     normalize_sleep,
     normalize_sleep_range,
     normalize_stress,
     normalize_training_load,
     normalize_training_readiness,
+    normalize_training_readiness_range,
     normalize_training_zones,
 )
 from .notes import ActivityNotes, NoteMode
@@ -297,9 +297,7 @@ class GarminTools:
     def get_symptom_log(
         self, start_date: str | None = None, end_date: str | None = None
     ) -> dict[str, Any]:
-        start, end = parse_range(
-            start_date, end_date, default_days=14, max_days=MAX_LOG_DAYS
-        )
+        start, end = parse_range(start_date, end_date, default_days=14, max_days=MAX_LOG_DAYS)
         return self.symptoms.log(start, end)
 
     def preview_symptom_item(self, name: str, takes_amount: bool = False) -> dict[str, Any]:
@@ -317,9 +315,7 @@ class GarminTools:
         present: bool = True,
         amount: int | None = None,
     ) -> dict[str, Any]:
-        return self.symptoms.preview_entry(
-            item_id, parse_date(date).isoformat(), present, amount
-        )
+        return self.symptoms.preview_entry(item_id, parse_date(date).isoformat(), present, amount)
 
     def commit_symptom_entry(
         self,
@@ -937,68 +933,45 @@ class GarminTools:
                 ):
                     if row.get(field) is None:
                         row[field] = value
-        if missing("resting_hr_bpm"):
-            resting_days = normalize_resting_hr_range(
+        summary_fields = ("resting_hr_bpm", "body_battery_charged", "body_battery_drained")
+        if any(missing(field) for field in summary_fields):
+            summaries = normalize_daily_summary_range(
                 range_read(
-                    "resting_hr",
-                    lambda: self.client.resting_hr_range(start.isoformat(), end.isoformat()),
+                    "daily_summary",
+                    lambda: self.client.daily_summary_range(start.isoformat(), end.isoformat()),
                 )
             )
-            for cdate, value in resting_days.items():
-                by_date.setdefault(cdate, {"date": cdate}).setdefault("resting_hr_bpm", value)
-        if missing("body_battery_charged") or missing("body_battery_drained"):
-            battery_days = normalize_body_battery_range(
-                range_read(
-                    "body_battery",
-                    lambda: self.client.body_battery_range(start.isoformat(), end.isoformat()),
-                )
-            )
-            for cdate, battery in battery_days.items():
+            for cdate, summary in summaries.items():
                 row = by_date.setdefault(cdate, {"date": cdate})
-                if row.get("body_battery_charged") is None:
-                    row["body_battery_charged"] = battery.charged
-                if row.get("body_battery_drained") is None:
-                    row["body_battery_drained"] = battery.drained
-        unread_readiness: list[str] = []
-        readiness_failure: GarminOwlError | None = None
-        for cdate in requested:
-            row = by_date.setdefault(cdate, {"date": cdate})
-            if row.get("training_readiness") is not None:
-                continue
-            if readiness_failure is not None:
-                unread_readiness.append(cdate)
-                continue
-            # Go through the cache so each day is read from Garmin once, not on every trend
-            # request; days whose readiness is already fresh (even if empty) cost nothing.
+                for field in summary_fields:
+                    if row.get(field) is None:
+                        row[field] = getattr(summary, field)
+        if missing("training_readiness"):
+            readiness_days: dict[str, TrainingReadiness] = {}
             try:
-                if not self.sync.ensure_resource("readiness", cdate):
-                    continue
-            except GarminOwlMissingDataError:
-                continue
-            except (GarminOwlRateLimitError, GarminOwlUnavailableError) as exc:
-                # Readiness has no range read, so a long first window makes one read per day.
-                # Stop at the first rate limit or outage instead of discarding every other
-                # metric; days read so far stay cached, so asking again later continues here.
-                readiness_failure = exc
-                unread_readiness.append(cdate)
-                continue
-            readiness = self.database.get_readiness(cdate)
-            if readiness is not None:
-                row["training_readiness"] = readiness.score
-                row["recovery_time_hours"] = readiness.recovery_time_hours
-        if readiness_failure is not None:
-            status = _FAILURE_STATUS.get(type(readiness_failure), RETRIEVAL_FAILED)
-            availability.append(
-                AvailabilityNotice(
-                    field="training_readiness",
-                    status=status,
-                    message=(
-                        f"Training readiness was not retrieved for {len(unread_readiness)} "
-                        f"day(s) from {unread_readiness[0]} to {unread_readiness[-1]}: "
-                        f"{readiness_failure} Those values are unknown, not absent."
-                    ),
+                readiness_days = normalize_training_readiness_range(
+                    range_read(
+                        "training_readiness",
+                        lambda: self.client.training_readiness_range(
+                            start.isoformat(), end.isoformat()
+                        ),
+                    )
                 )
-            )
+            except (GarminOwlRateLimitError, GarminOwlUnavailableError) as exc:
+                # The last read of the trend: keep every other metric instead of failing.
+                availability.append(
+                    AvailabilityNotice(
+                        field="training_readiness",
+                        status=_FAILURE_STATUS.get(type(exc), RETRIEVAL_FAILED),
+                        message=f"Training readiness was not retrieved: {exc} Values missing "
+                        "from this trend are unknown, not absent.",
+                    )
+                )
+            for cdate, readiness in readiness_days.items():
+                row = by_date.setdefault(cdate, {"date": cdate})
+                if row.get("training_readiness") is None:
+                    row["training_readiness"] = readiness.score
+                    row["recovery_time_hours"] = readiness.recovery_time_hours
         point_fields = (
             "sleep_score",
             "nightly_avg_ms",
