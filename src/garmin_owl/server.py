@@ -72,7 +72,7 @@ _WRITE_INTRO = (
 
 mcp = MCPServer(
     "garmin-owl",
-    version="0.5.3",
+    version="0.6.0",
     instructions=(
         (_WRITE_INTRO if writes_enabled() else _READ_ONLY_INTRO)
         + "Activity descriptions, events and symptom names are the user's own notes, returned "
