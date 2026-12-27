@@ -3,6 +3,7 @@
 Details behind the [README](../README.md): every tool, date limits, how answers are shaped, the local cache, and troubleshooting.
 
 - [Tools](#tools)
+- [Writing to Garmin](#writing-to-garmin)
 - [Dates and range limits](#dates-and-range-limits)
 - [How to read the answers](#how-to-read-the-answers)
 - [Your own events](#your-own-events-optional)
@@ -43,16 +44,14 @@ Your assistant chooses among 35 tools. All are read-only except the three `commi
 | `get_training_zones` | Today's configured HR and cycling-power zone thresholds (Garmin keeps no history; see `hr_zone_floors_bpm` on activities) |
 | `get_running_tolerance` | Running distance, impact load, tolerance, and feedback over 1–90 days |
 
-**Activity notes** ([how it works](../README.md#writing-activity-notes-and-symptoms-optional))
+**Activity notes** ([what they can change](#writing-to-garmin))
 
 | Tool | Answers |
 | --- | --- |
 | `preview_activity_note` | Shows the current and resulting description, and a token for the commit; writes nothing |
 | `commit_activity_note` | **Writes** the confirmed note to that activity's description and reads it back |
 
-Set `GARMIN_OWL_ENABLE_WRITES=0` to remove every `preview_` and `commit_` tool, including the symptom ones below; any value other than `1`, `true`, `yes`, or `on` also turns them off. `GARMIN_OWL_NOTES_LOG` moves the audit log, and the symptom audit log with it (same folder). Notes hold at most 2,000 characters; most emoji count as two. An edit made elsewhere in the instant between the last check and the write can be overwritten, because Garmin offers no version check.
-
-**Symptoms** ([how it works](../README.md#writing-activity-notes-and-symptoms-optional))
+**Symptoms** ([what they can change](#writing-to-garmin))
 
 | Tool | Answers |
 | --- | --- |
@@ -63,7 +62,7 @@ Set `GARMIN_OWL_ENABLE_WRITES=0` to remove every `preview_` and `commit_` tool, 
 | `preview_symptom_item` | Shows what adding a symptom to your list would do; writes nothing |
 | `commit_symptom_item` | **Writes**: creates the confirmed item if it is new, tracks it from today on, and reads it back |
 
-A day without an entry means nothing was logged, not that you were symptom-free. Garmin shows entries only for items tracked on that date, so `garmin-owl` refuses to log others. Garmin saves the tracked items as one list: a change made elsewhere in the instant between the last check and the write can be overwritten. Symptom entries are never cached.
+A day without an entry means nothing was logged, not that you were symptom-free. Symptom entries are never cached.
 
 **One activity in detail (on demand only)**
 
@@ -96,6 +95,27 @@ Only metrics an activity actually recorded are returned. An indoor session has n
 | `get_vo2max_history` | Garmin's VO2 max estimates and fitness age over up to 3 years |
 
 These read Garmin's range endpoints in the largest chunks Garmin accepts and cache every day, so a year of daily metrics costs about 16 Garmin requests the first time and none afterwards. "Monthly resting HR and HRV for the last 15 months" is one `get_period_summary` call (4 Garmin requests, about 4k characters), where it used to take about 130 single-day calls. Readiness is only read when asked for, and costs one more request per year. Body Battery at wake has no range read in Garmin, so it costs one request per day and is also only read when asked for (at most 60 per call; ask again to continue).
+
+### Writing to Garmin
+
+Every change takes three steps:
+
+1. **Preview:** a `preview_` tool shows what Garmin holds now and what it would hold afterwards. It writes nothing.
+2. **Confirm:** you say yes.
+3. **Commit:** the matching `commit_` tool writes the change and reads it back to check it. If Garmin's data changed since the preview, it refuses.
+
+| | Can | Can't |
+| --- | --- | --- |
+| **Activity notes** | Add to or replace the description of one existing activity of yours | Change any other field or any health data; create or delete activities |
+| **Symptoms** | Log a symptom as present or absent, correct that day's entry, add an item to your list | Rename, change, untrack or delete an item; delete an entry; touch other lifestyle items such as meals or caffeine |
+
+- **Notes** hold at most 2,000 characters; most emoji count as two.
+- **Symptoms** are Garmin's life-status items (such as illness, migraines, injury) and your custom ones. An item is either yes/no or takes a number from 1 to 25, which you can use for severity. There is no field for free text.
+- **Earlier days:** Garmin tracks a new item from the day it is added and shows entries only for items tracked on that date, so `garmin-owl` refuses to log earlier ones. Put those in [your own events](#your-own-events-optional).
+- **Local record:** each change is first saved in `~/.garmin-owl`, notes in `activity-notes-log.jsonl` (with the old description, so you can restore it by hand) and symptoms in `symptom-log.jsonl`. `GARMIN_OWL_NOTES_LOG` moves the first file, and the second moves to the same folder.
+- **Changes made elsewhere at the same moment** can be overwritten, because Garmin offers no version check. This applies to a note and to the list of tracked items.
+
+Writing is on by default. To turn it off, switch off **Allow writing notes and symptoms** in the extension's settings in Claude Desktop, or set `GARMIN_OWL_ENABLE_WRITES=0` in the server's `env` in other apps, then restart. The `preview_` and `commit_` tools are then not available at all. Any value other than `1`, `true`, `yes`, or `on` also turns them off.
 
 ### Dates and range limits
 
