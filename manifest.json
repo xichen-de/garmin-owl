@@ -3,8 +3,8 @@
   "name": "garmin-owl",
   "display_name": "Garmin Owl",
   "version": "0.5.3",
-  "description": "Local-only access to your Garmin Connect health and activity data, with confirmed activity notes.",
-  "long_description": "Garmin Owl runs entirely as a local stdio MCP server. It reads your existing Garmin Connect data on demand through the unofficial python-garminconnect client. Its only write tool, commit_activity_note, changes the description of one existing activity after a preview you confirm; a setting turns it off. It has no public listener, telemetry, analytics, remote database, or bundled credentials. Garmin session tokens remain in the standard local ~/.garminconnect store.",
+  "description": "Local-only access to your Garmin Connect health and activity data, with confirmed activity notes and symptom logging.",
+  "long_description": "Garmin Owl runs entirely as a local stdio MCP server. It reads your existing Garmin Connect data on demand through the unofficial python-garminconnect client. Its three write tools change the description of one existing activity, log a symptom, or add a symptom to your list, each after a preview you confirm; a setting turns them off. It has no public listener, telemetry, analytics, remote database, or bundled credentials. Garmin session tokens remain in the standard local ~/.garminconnect store.",
   "author": {
     "name": "garmin-owl contributors"
   },
@@ -140,13 +140,37 @@
     {
       "name": "commit_activity_note",
       "description": "Writes to Garmin: store a previewed note in one existing activity's description after you confirm it. Changes nothing else."
+    },
+    {
+      "name": "get_symptom_log",
+      "description": "Read the symptoms you logged in Garmin's Lifestyle Logging over up to 31 days."
+    },
+    {
+      "name": "get_symptom_items",
+      "description": "List the symptoms that can be logged, Garmin's own and your custom ones."
+    },
+    {
+      "name": "preview_symptom_entry",
+      "description": "Preview logging one symptom on one day. Writes nothing."
+    },
+    {
+      "name": "commit_symptom_entry",
+      "description": "Writes to Garmin: log one previewed symptom on one day after you confirm it."
+    },
+    {
+      "name": "preview_symptom_item",
+      "description": "Preview adding a symptom to your list. Writes nothing."
+    },
+    {
+      "name": "commit_symptom_item",
+      "description": "Writes to Garmin: add a previewed symptom to your list, tracked from today on, after you confirm it."
     }
   ],
   "user_config": {
     "enable_writes": {
       "type": "boolean",
-      "title": "Allow writing activity notes",
-      "description": "Lets the assistant change the description of one existing activity after you confirm a preview. Turn off for a strictly read-only server.",
+      "title": "Allow writing notes and symptoms",
+      "description": "Lets the assistant change an activity's description and log symptoms, each after you confirm a preview. Turn off for a strictly read-only server.",
       "default": true,
       "required": false
     }

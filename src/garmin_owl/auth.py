@@ -167,7 +167,7 @@ def _bound_refresh_transport(api: Garmin) -> None:
             timeout = REFRESH_TIMEOUT_SECONDS
         return original_post(url, **(kwargs | {"timeout": timeout}))
 
-    api.client._http_post = bounded_post
+    api.client._http_post = bounded_post  # type: ignore[method-assign]
 
 
 def _defer_proactive_refresh(api: Garmin) -> None:
@@ -175,7 +175,7 @@ def _defer_proactive_refresh(api: Garmin) -> None:
 
     A real 401 still enters upstream's bounded refresh-and-retry path.
     """
-    api.client._token_expires_soon = lambda: False
+    api.client._token_expires_soon = lambda: False  # type: ignore[method-assign]
 
 
 def _refresh_saved_token(api: Garmin, path: Path) -> None:

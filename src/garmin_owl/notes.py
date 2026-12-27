@@ -1,8 +1,8 @@
-"""The single write path: the description of one existing activity, preview then commit.
+"""Writing the description of one existing activity: preview, then commit.
 
-Nothing else in garmin-owl can change the Garmin account. Garmin's update endpoint takes only
-the fields it should change (verified live: ``{"activityId", "description"}`` alters nothing
-else) and answers 204 without a body.
+The only other write path is ``symptoms.py``, which follows the same steps. Garmin's update
+endpoint takes only the fields it should change (verified live: ``{"activityId",
+"description"}`` alters nothing else) and answers 204 without a body.
 """
 
 from __future__ import annotations
@@ -60,8 +60,11 @@ def notes_log_path() -> Path:
 
 
 def _append_log(record: dict[str, Any]) -> None:
+    append_audit_record(notes_log_path(), record)
+
+
+def append_audit_record(path: Path, record: dict[str, Any]) -> None:
     """Durably append one owner-only record without following a planted symlink."""
-    path = notes_log_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags, 0o600)

@@ -88,6 +88,7 @@ from .notices import (
     zone_notice,
 )
 from .series import SeriesReader, validate_metrics
+from .symptoms import MAX_LOG_DAYS, Symptoms
 from .sync import SyncEngine, dates_between, read_training_load_sources
 
 _DATE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -287,6 +288,50 @@ class GarminTools:
         self.sync = SyncEngine(self.client, self.database) if self.database is not None else None
 
         self.notes = ActivityNotes(self.client, self.database)
+        self.symptoms = Symptoms(self.client)
+
+    # Symptom entries can be edited for any day at any time, so they are never cached.
+    def get_symptom_items(self) -> dict[str, Any]:
+        return self.symptoms.items()
+
+    def get_symptom_log(
+        self, start_date: str | None = None, end_date: str | None = None
+    ) -> dict[str, Any]:
+        start, end = parse_range(
+            start_date, end_date, default_days=14, max_days=MAX_LOG_DAYS
+        )
+        return self.symptoms.log(start, end)
+
+    def preview_symptom_item(self, name: str, takes_amount: bool = False) -> dict[str, Any]:
+        return self.symptoms.preview_item(name, takes_amount)
+
+    def commit_symptom_item(
+        self, name: str, confirmation_token: str, takes_amount: bool = False
+    ) -> dict[str, Any]:
+        return self.symptoms.commit_item(name, takes_amount, confirmation_token)
+
+    def preview_symptom_entry(
+        self,
+        item_id: int,
+        date: str | None = None,
+        present: bool = True,
+        amount: int | None = None,
+    ) -> dict[str, Any]:
+        return self.symptoms.preview_entry(
+            item_id, parse_date(date).isoformat(), present, amount
+        )
+
+    def commit_symptom_entry(
+        self,
+        item_id: int,
+        date: str,
+        confirmation_token: str,
+        present: bool = True,
+        amount: int | None = None,
+    ) -> dict[str, Any]:
+        return self.symptoms.commit_entry(
+            item_id, parse_date(date).isoformat(), present, amount, confirmation_token
+        )
 
     def preview_activity_note(
         self, activity_id: int, text: str, mode: NoteMode = "append"

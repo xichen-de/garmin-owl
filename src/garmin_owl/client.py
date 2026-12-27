@@ -1,4 +1,4 @@
-"""Narrow facade around ``python-garminconnect``: allow-listed reads and one note write."""
+"""Narrow facade around ``python-garminconnect``: allow-listed reads and two narrow writes."""
 
 from __future__ import annotations
 
@@ -54,12 +54,26 @@ class GarminReadAPI(Protocol):
     def get_running_tolerance(self, startdate: str, enddate: str, aggregation: str) -> Any: ...
     def get_menstrual_data_for_date(self, fordate: str) -> dict[str, Any]: ...
     def get_menstrual_calendar_data(self, startdate: str, enddate: str) -> dict[str, Any]: ...
+    def get_lifestyle_behaviors(self, cdate: str) -> Any: ...
+    def get_lifestyle_logging_data(self, cdate: str) -> Any: ...
 
 
 class GarminNoteWriteAPI(Protocol):
-    """The one upstream method this project may call to change anything."""
+    """The one upstream method the activity-note write may call."""
 
     def set_activity_description(self, activity_id: str, description: str) -> Any: ...
+
+
+class GarminSymptomWriteAPI(Protocol):
+    """The upstream methods the symptom writes may call; nothing here can delete."""
+
+    def log_lifestyle_behavior(
+        self, behavior_id: int, cdate: str, logged: bool = True, amount: int | None = None
+    ) -> Any: ...
+    def create_lifestyle_behaviors(self, behaviors: list[dict[str, Any]]) -> Any: ...
+    def set_tracked_lifestyle_behaviors(
+        self, behavior_ids: list[int], cdate: str | None = None
+    ) -> Any: ...
 
 
 class GarminOwlError(RuntimeError):
@@ -228,11 +242,31 @@ class ActivityNoteWriter:
         _safe_write(lambda: self.__api.set_activity_description(str(activity_id), description))
 
 
+class SymptomWriter:
+    """Logs, creates and tracks lifestyle items; ``symptoms.py`` decides which are allowed."""
+
+    def __init__(self, api: GarminSymptomWriteAPI) -> None:
+        self.__api = api
+
+    def log(self, item_id: int, day: str, present: bool, amount: int | None) -> None:
+        _safe_write(
+            lambda: self.__api.log_lifestyle_behavior(item_id, day, logged=present, amount=amount)
+        )
+
+    def create_item(self, name: str, takes_amount: bool) -> None:
+        item = {"name": name, "measurement_type": "QUANTITY" if takes_amount else "NONE"}
+        _safe_write(lambda: self.__api.create_lifestyle_behaviors([item]))
+
+    def track(self, item_ids: list[int], day: str) -> None:
+        """Replaces Garmin's whole tracked list, so pass every item that should stay on it."""
+        _safe_write(lambda: self.__api.set_tracked_lifestyle_behaviors(item_ids, day))
+
+
 class GarminDataClient:
     """Explicit allow-list of Garmin reads; no generic request or mutation access.
 
-    ``note_writer`` hands out the one, separate write path. It shares this client's session so
-    two clients never rotate the same refresh token.
+    ``note_writer`` and ``symptom_writer`` hand out the only, separate write paths. They share
+    this client's session so two clients never rotate the same refresh token.
     """
 
     def __init__(self, api: GarminReadAPI | None = None) -> None:
@@ -256,6 +290,9 @@ class GarminDataClient:
             # Reads must use the same authenticated profile as the cache binding, even
             # when the local session sidecar still describes a previous sign-in.
             self.__api.display_name = identity  # type: ignore[union-attr]
+            if self.profile_id is not None:
+                # Upstream names this profile when it changes the tracked lifestyle items.
+                self.__api.profile_id = self.profile_id  # type: ignore[union-attr]
             self.cache_identity = hashlib.sha256(identity.encode()).hexdigest()
 
     def _read[T](self, endpoint: str, call: Callable[[], T]) -> T:
@@ -265,6 +302,16 @@ class GarminDataClient:
     def note_writer(self) -> ActivityNoteWriter:
         self.__calls["activity note update"] += 1
         return ActivityNoteWriter(self.__api)  # type: ignore[arg-type]
+
+    def symptom_writer(self) -> SymptomWriter:
+        self.__calls["symptom update"] += 1
+        return SymptomWriter(self.__api)  # type: ignore[arg-type]
+
+    def lifestyle_behaviors(self, cdate: str) -> Any:
+        return self._read("lifestyle items", lambda: self.__api.get_lifestyle_behaviors(cdate))
+
+    def lifestyle_log(self, cdate: str) -> Any:
+        return self._read("lifestyle log", lambda: self.__api.get_lifestyle_logging_data(cdate))
 
     @staticmethod
     def is_definite_refusal(error: GarminOwlError) -> bool:

@@ -45,6 +45,12 @@ def test_server_registers_only_the_intended_tools() -> None:
         "compare_activity_segments",
         "preview_activity_note",
         "commit_activity_note",
+        "get_symptom_log",
+        "get_symptom_items",
+        "preview_symptom_entry",
+        "commit_symptom_entry",
+        "preview_symptom_item",
+        "commit_symptom_item",
     }
 
 
@@ -76,7 +82,7 @@ def test_exported_tool_metadata_is_complete_without_authentication(
             by_name = {tool.name: tool for tool in result.tools}
             for tool in result.tools:
                 assert tool.annotations is not None, tool.name
-                writes = tool.name == "commit_activity_note"
+                writes = tool.name.startswith("commit_")
                 assert tool.annotations.read_only_hint is not writes, tool.name
                 assert tool.annotations.destructive_hint is writes, tool.name
                 assert tool.annotations.idempotent_hint is not writes, tool.name
@@ -125,6 +131,17 @@ def test_typed_outputs_preserve_service_payloads(
         "get_hill_score",
     ):
         monkeypatch.setattr(fake, method, lambda date: {}, raising=False)
+    symptom = {
+        "behaviourId": 38, "name": "Migraines", "category": "LIFE_STATUS",
+        "measurementType": "NONE", "tracked": True, "logStatus": "YES",
+    }
+    for method, answer in (
+        ("get_lifestyle_behaviors", [symptom]),
+        ("get_lifestyle_logging_data", {"dailyLogsReport": [symptom]}),
+    ):
+        monkeypatch.setattr(
+            fake, method, lambda *dates, answer=answer: answer, raising=False
+        )
     service = GarminTools(_client(fake), GarminDatabase(tmp_path / "schema.sqlite"))
     monkeypatch.setattr(server, "get_tools", lambda: service)
 
@@ -132,8 +149,8 @@ def test_typed_outputs_preserve_service_payloads(
         async with Client(mcp) as client:
             definitions = await client.list_tools()
             for tool in definitions.tools:
-                if tool.name in ("preview_activity_note", "commit_activity_note"):
-                    continue  # covered end to end in test_notes.py
+                if tool.name.startswith(("preview_", "commit_")):
+                    continue  # covered end to end in test_notes.py and test_symptoms.py
                 properties = tool.input_schema.get("properties", {})
                 arguments: dict[str, Any] = {
                     key: DATE for key in ("date", "start_date", "end_date") if key in properties
@@ -427,11 +444,17 @@ def test_date_format_is_checked_by_the_schema_and_dates_by_the_server(
             for tool in listed.values():
                 for name, schema in tool.input_schema.get("properties", {}).items():
                     if name in ("date", "start_date", "end_date"):
-                        branch = next(item for item in schema["anyOf"] if item["type"] == "string")
+                        # Optional dates are a union with null; a required one is a plain string.
+                        branch = next(
+                            item
+                            for item in schema.get("anyOf", [schema])
+                            if item["type"] == "string"
+                        )
                         assert branch["pattern"] == server.DATE_PATTERN, (tool.name, name)
                         assert (
                             "server's local timezone" in schema["description"]
                             or name == "start_date"
+                            or name in tool.input_schema.get("required", [])
                         )
             wrong_format = await client.call_tool("get_cycle", {"date": "10/10/2026"})
             assert wrong_format.is_error

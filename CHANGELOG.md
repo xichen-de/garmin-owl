@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add symptoms from Garmin's Lifestyle Logging: `get_symptom_log` and `get_symptom_items` read them, `preview_symptom_entry`/`commit_symptom_entry` log one, and `preview_symptom_item`/`commit_symptom_item` add one to your list. Every write needs a confirmed preview and is recorded first in `~/.garmin-owl/symptom-log.jsonl`.
+- The setting that allows writing notes now covers symptoms too, and is named **Allow writing notes and symptoms**. If you turned it off, it stays off.
+- Require `garminconnect` 0.3.23, which added the lifestyle endpoints.
+
 ## 0.5.3
 
 - Update `mcp` to 2.3.0 and refresh `certifi`, `urllib3`, `pyjwt` and `opentelemetry-api` to versions that fix known vulnerabilities. The `mcp` ones affect HTTP servers and clients; `garmin-owl` is a stdio-only server.

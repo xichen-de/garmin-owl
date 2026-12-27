@@ -1,4 +1,4 @@
-"""The only write path: preview, then commit, one activity's description. Garmin is faked."""
+"""Preview, then commit, one activity's description. Garmin is faked."""
 
 from __future__ import annotations
 
@@ -146,12 +146,12 @@ def test_commit_writes_once_verifies_logs_first_and_refreshes_the_cache(tmp_path
     assert tools.get_activity(ID)["summary"]["description"] == "old\nnew"
 
 
-def test_upstream_update_sends_only_the_description() -> None:
+def test_upstream_update_sends_only_the_description(monkeypatch: pytest.MonkeyPatch) -> None:
     from garminconnect import Garmin
 
     api = Garmin(retry_attempts=0)
     sent: list[tuple[Any, ...]] = []
-    api.client.put = lambda *args, **kwargs: sent.append((args, kwargs))
+    monkeypatch.setattr(api.client, "put", lambda *args, **kwargs: sent.append((args, kwargs)))
     GarminDataClient(api).note_writer().set_description(ID, "x")
     ((args, kwargs),) = sent
     assert args == ("connectapi", "/activity-service/activity/123")
@@ -363,8 +363,8 @@ def test_switched_off_server_is_exactly_read_only(monkeypatch: pytest.MonkeyPatc
     async def check() -> None:
         async with Client(off) as client:
             tools = (await client.list_tools()).tools
-            assert len(tools) == 27
-            assert not [tool for tool in tools if "note" in tool.name]
+            assert len(tools) == 29
+            assert not [t for t in tools if t.name.startswith(("preview_", "commit_"))]
             assert all(tool.annotations and tool.annotations.read_only_hint for tool in tools)
 
     anyio.run(check)

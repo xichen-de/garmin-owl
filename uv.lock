@@ -485,7 +485,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "garminconnect", specifier = ">=0.3.13,<0.4" },
+    { name = "garminconnect", specifier = ">=0.3.23,<0.4" },
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.23,<5" },
     { name = "mcp", specifier = ">=2.2,<3" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.17,<2" },
@@ -499,16 +499,17 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "garminconnect"
-version = "0.3.13"
+version = "0.3.23"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "curl-cffi" },
     { name = "requests" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "ua-generator" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/24/79/a323c0ed2bef6c028d1ce2b070851cce323c0821e2689fc36e2dc2760843/garminconnect-0.3.13.tar.gz", hash = "sha256:d47fb125cd3bbda70022aa9d576c7f90aaae087c76107edb483e32b3569c1a33", size = 101487, upload-time = "2026-09-09T14:51:15.93Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/83/aa/07f65f15b6a395ad73151dd9f9c592b96a82fc0288268025270e77d6ad8d/garminconnect-0.3.23.tar.gz", hash = "sha256:a89746a3ad52b9f5623e52dc88cde3e00e3cad34ec781486560ed1b9faf16b3d", size = 261654, upload-time = "2026-12-24T11:10:37.051Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/24/9c3fda6db391b834adfc46cfa09af8ccfd0a3fce6ba0b2ea66bdc508b5f0/garminconnect-0.3.13-py3-none-any.whl", hash = "sha256:ce93a3ae28f25fa1d8bfc49fbd1630c80b94035bc753f5f8d0dd84b0ccb111ed", size = 95611, upload-time = "2026-09-09T14:51:14.401Z" },
+    { url = "https://files.pythonhosted.org/packages/37/c5/e21508ff368820809c1e7c86f71ffa00df0caf247120e02af9ab87cc82a6/garminconnect-0.3.23-py3-none-any.whl", hash = "sha256:d073480a0c79592c5ba0983df7252eaf2a38323b2f3f899dc7c0d8760bab1705", size = 254169, upload-time = "2026-12-24T11:10:35.705Z" },
 ]
 
 [[package]]
@@ -1230,6 +1231,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a3/26/b09b8010994eccc3c09092e6b34058f36a460eea2d4c3e8b910c695975a0/typing_inspection-0.4.4.tar.gz", hash = "sha256:547274fa6b0a561ccf549cc9524b999a578e737d015d8709d021f9d0d13bea47", size = 76928, upload-time = "2026-08-12T12:37:25.997Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/67/81/4add07e5172b7ac40d8ed5ff580409a7801a4fe26d529bdd915401dabfbe/typing_inspection-0.4.4-py3-none-any.whl", hash = "sha256:65b8397ba37ccbce054456aaccddfc91e6e3083c92824df348d96ca832f3f147", size = 14750, upload-time = "2026-08-12T12:37:24.648Z" },
+]
+
+[[package]]
+name = "tzdata"
+version = "2026.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
 ]
 
 [[package]]
